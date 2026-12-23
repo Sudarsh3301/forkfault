@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.metadata import version
 
-from tau2.data_model.message import AssistantMessage, ToolMessage, UserMessage
+from tau2.data_model.message import AssistantMessage, SystemMessage, ToolMessage, UserMessage
 from tau2.data_model.tasks import InitialState, RewardType, Task
 from tau2.evaluator.evaluator import EvaluationType, evaluate_simulation
 from tau2.orchestrator.orchestrator import Orchestrator, Role
@@ -28,6 +28,18 @@ class Tau2Handle:
     task: Task  # original task, never the resumed copy: the evaluator builds gold state from it
     seed: int
     orch: Orchestrator | None
+
+
+class _Saved:
+    """Stands in for the orchestrator of a finished run loaded from disk: forks only read its trajectory."""
+
+    done = True
+
+    def __init__(self, trajectory):
+        self.trajectory = trajectory
+
+    def _cleanup(self):
+        pass
 
 
 class _Agent:
@@ -89,6 +101,14 @@ class Tau2Env:
         orch = self._start(task, None, seed)
         self._advance(orch)
         return Tau2Handle(task, seed, orch)
+
+    def from_messages(self, task: Task | str, messages: list[dict], seed: int) -> Tau2Handle:
+        """A finished run rebuilt from its saved trajectory, so it can be forked in a later session."""
+        if isinstance(task, str):
+            task = next(t for t in registry.get_tasks_loader(self.domain)(None) if t.id == task)
+        kinds = {"assistant": AssistantMessage, "user": UserMessage, "tool": ToolMessage, "system": SystemMessage}
+        trajectory = [kinds[m["role"]].model_validate(m) for m in messages]
+        return Tau2Handle(task, seed, _Saved(trajectory))
 
     def fork(self, h: Tau2Handle, step: int, seed: int | None = None) -> Tau2Handle:
         history = [m.model_copy(deep=True) for m in h.orch.trajectory[:step]]

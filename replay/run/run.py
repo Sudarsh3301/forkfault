@@ -133,6 +133,8 @@ def parse(argv=None):
     p.add_argument("--plan-role", choices=("system", "user"), default="system",
                    help="use user with Ollama, which moves mid-history system messages to the top")
     p.add_argument("--label", action="store_true")
+    p.add_argument("--from-baselines", help="baselines.jsonl of an earlier session: fork and label those runs "
+                                            "instead of generating new ones (--tasks filters it)")
     p.add_argument("--fork-arms", help="comma list of null,plan,placebo,resample")
     p.add_argument("--candidates", type=int, default=4)
     p.add_argument("--horizon", type=int, default=1, help="gold actions named per plan")
@@ -160,12 +162,20 @@ def main(argv=None):
     grader = LoggedGrader(a.domain)
 
     started = time.perf_counter()
-    with ThreadPoolExecutor(a.workers) as pool:
-        jobs = [pool.submit(baseline, env, grader, policy, log, t, s)
-                for t in tasks for s in range(a.runs)]
-        runs = [r for r in (j.result() for j in jobs) if r]
-    print(f"{len(runs)}/{len(jobs)} baselines in {time.perf_counter() - started:.0f}s, "
-          f"{sum(r[2] for r in runs)} passed", flush=True)
+    if a.from_baselines:   # saved runs from an earlier session: no new baselines
+        wanted = {t.id for t in tasks} if a.tasks else None
+        by_id = {t.id: t for t in registry.get_tasks_loader(a.domain)(None)}
+        rows = [json.loads(l) for l in open(a.from_baselines, encoding="utf8")]
+        runs = [(by_id[r["task"]], env.from_messages(by_id[r["task"]], r["trajectory"], r["seed"]), r["passed"])
+                for r in rows if wanted is None or r["task"] in wanted]
+        print(f"{len(runs)} saved baselines from {a.from_baselines}, {sum(r[2] for r in runs)} passed", flush=True)
+    else:
+        with ThreadPoolExecutor(a.workers) as pool:
+            jobs = [pool.submit(baseline, env, grader, policy, log, t, s)
+                    for t in tasks for s in range(a.runs)]
+            runs = [r for r in (j.result() for j in jobs) if r]
+        print(f"{len(runs)}/{len(jobs)} baselines in {time.perf_counter() - started:.0f}s, "
+              f"{sum(r[2] for r in runs)} passed", flush=True)
     failures = [r for r in runs if not r[2]]
 
     if a.fork_arms and runs:
