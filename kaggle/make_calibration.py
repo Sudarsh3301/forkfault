@@ -22,7 +22,7 @@ CELLS = [
 ("md", """# Calibration run: which domain and policy for claim 1, 2x T4, under 3 hours
 
 Needs: accelerator GPU T4 x2 and internet on; code from the private dataset `replay-qa` (or a `GH_TOKEN` secret).
-Stages: A smoke, B baselines (all eligible retail train tasks x 2 runs), C null-resume check on the failures,
+Stages: A smoke, B baselines (10 retail train tasks x 2 runs), C null-resume check on the failures,
 optional second policy, summary. No labelling."""),
 base("UserSecretsClient"),
 base("git clone"),
@@ -34,7 +34,8 @@ RUN_SECONDARY = False
 SECONDARY_DEADLINE_MIN = 90   # start the second policy only if the primary stages finished within this
 DOMAINS = ["retail"]
 ELIG = json.load(open(W / "replay-qa/data/eligible_tasks.json"))
-TASKS = {d: ELIG[d] for d in DOMAINS}   # all eligible retail train tasks
+TASKS = {d: ELIG[d][:10] for d in DOMAINS}   # 10 first: extend only if pass rate and timing look right
+MAX_STEPS = 100   # a looping conversation stops here instead of holding a worker for 200 steps
 for d in DOMAINS:
     print(d, len(ELIG[d]), "eligible; using", len(TASKS[d]))
 
@@ -45,13 +46,23 @@ def run(tag, domain, policy, tasks, runs, extra=()):
     cmd = ["python", "-m", "replay.run.run", "--domain", domain, "--split", "train",
            *(["--tasks", *tasks] if tasks else []),
            "--runs", str(runs), "--workers", "8", "--model", policy, "--base-url", "http://localhost:8000/v1",
-           "--api-key", "x", "--user-model", USER_SIM, "--user-base-url", "http://localhost:8001/v1",
-           "--user-api-key", "x", "--user-temperature", "0.7", "--out", str(OUT / tag), *extra]
+           "--api-key", "x", "--user-model", USER_SIM, "--user-base-url", USER_URL,
+           "--user-api-key", "x", "--user-temperature", "0.7", "--max-steps", str(MAX_STEPS),
+           "--out", str(OUT / tag), *extra]
     t = time.time()
-    r = subprocess.run(cmd, cwd=W / "replay-qa", capture_output=True, text=True)
-    open(OUT / f"{tag}.log", "w").write(r.stdout + r.stderr)
-    print(tag, "exit", r.returncode, f"{time.time()-t:.0f}s"); print(r.stdout[-1500:]); print(r.stderr[-1500:])
-    if r.returncode != 0:
+    # stream: each run's result line reaches the Kaggle log as it happens, so a stall shows in minutes
+    p = subprocess.Popen(cmd, cwd=W / "replay-qa", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    tail = collections.deque(maxlen=40)
+    with open(OUT / f"{tag}.log", "w") as f:
+        for line in p.stdout:
+            f.write(line); tail.append(line)
+            if line.startswith(("baseline ", "nullcheck ", "label ", "localise ")) or "baselines in" in line \\
+                    or "Error" in line or "Traceback" in line:
+                print(f"[{(time.time()-t)/60:5.1f} min] {line.rstrip()[:300]}", flush=True)
+    rc = p.wait()
+    print(tag, "exit", rc, f"{time.time()-t:.0f}s", flush=True)
+    if rc != 0:
+        print("".join(tail))
         raise RuntimeError(f"stage {tag} failed; see {OUT}/{tag}.log")
 
 def rows(tag, name="baselines.jsonl"):
@@ -77,7 +88,7 @@ print("assistant tool calls:", agent_calls, "| messages:", len(r["trajectory"]))
 if agent_calls == 0:
     raise RuntimeError("the policy made no tool calls: check the vLLM tool parser and chat template before going on")
 elapsed("stage A")"""),
-("md", """## B. Baselines, primary policy: all eligible retail tasks x 2 runs"""),
+("md", """## B. Baselines, primary policy: 10 retail tasks x 2 runs"""),
 ("code", """for d in DOMAINS:
     baselines(f"B_{d}", d, POLICIES[0])
     elapsed(f"stage B {d}")"""),
@@ -95,7 +106,7 @@ elapsed("stage A")"""),
     elapsed(f"stage C {d}")"""),
 ("md", """## Optional: second policy, same baselines (pass rate and stability only)"""),
 ("code", """if RUN_SECONDARY and (time.time() - T0) / 60 < SECONDARY_DEADLINE_MIN:
-    serve(POLICIES[1], 0, 8000)
+    serve(POLICIES[1])
     for d in DOMAINS:
         baselines(f"S_{d}", d, POLICIES[1])
         elapsed(f"secondary {d}")

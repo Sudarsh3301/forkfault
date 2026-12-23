@@ -1,4 +1,4 @@
-﻿"""Build kaggle/fidelity.ipynb from the cells below (python kaggle/make_notebook.py)."""
+"""Build kaggle/fidelity.ipynb from the cells below (python kaggle/make_notebook.py)."""
 
 import json
 from pathlib import Path
@@ -20,8 +20,8 @@ try:   # secrets are optional: the code can also come from the attached replay-q
 except Exception:
     pass
 W = pathlib.Path("/kaggle/working"); OUT = W / "out"; OUT.mkdir(exist_ok=True)
-POLICIES = ["Jarrodbarnes/Qwen3-4B-tau2-grpo-v1", "Jarrodbarnes/Qwen3-4B-tau2-sft1"]
-USER_SIM = "Qwen/Qwen3-4B-Instruct-2507"
+POLICIES = ["Qwen/Qwen3-4B-Instruct-2507", "Jarrodbarnes/Qwen3-4B-tau2-grpo-v1"]   # 40.4% tau2 retail per its model card
+USER_SIM = POLICIES[0]
 VLLM_VERSION = ""   # pin here if the latest vLLM does not start on T4 (Turing, compute capability 7.5)"""),
 ("code", """%%bash
 set -e
@@ -38,15 +38,19 @@ nvidia-smi --query-gpu=name,memory.total --format=csv"""),
 ("code", """spec = f"vllm=={VLLM_VERSION}" if VLLM_VERSION else "vllm"
 subprocess.run(["pip", "install", "-q", spec], check=True)
 subprocess.run(["python", "-c", "import vllm; print('vllm', vllm.__version__)"], check=True)"""),
-("code", """SERVERS = {}
-def serve(model, gpu, port):
+("code", """# One server on both T4s (tensor parallel 2) plays the agent and the user: half the weights per GPU
+# leaves room in the KV cache for several 32k conversations at once. One 4B model per T4 left room for one.
+SERVERS = {}
+USER_URL = "http://localhost:8000/v1"
+def serve(model, gpus="0,1", port=8000):
     old = SERVERS.pop(port, None)
     if old: old.terminate(); old.wait()
     log = open(OUT / f"vllm_{port}.log", "w")
     cmd = ["python", "-m", "vllm.entrypoints.openai.api_server", "--model", model, "--port", str(port),
-           "--dtype", "half", "--max-model-len", "32768", "--kv-cache-memory", "5000000000",
+           "--dtype", "half", "--max-model-len", "32768", "--gpu-memory-utilization", "0.90",
+           "--tensor-parallel-size", str(len(gpus.split(","))), "--max-num-seqs", "16",
            "--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--enable-prefix-caching"]
-    SERVERS[port] = subprocess.Popen(cmd, env={**os.environ, "CUDA_VISIBLE_DEVICES": str(gpu)}, stdout=log, stderr=subprocess.STDOUT)
+    SERVERS[port] = subprocess.Popen(cmd, env={**os.environ, "CUDA_VISIBLE_DEVICES": gpus}, stdout=log, stderr=subprocess.STDOUT)
     import urllib.request
     for _ in range(180):
         try:
@@ -56,8 +60,7 @@ def serve(model, gpu, port):
             time.sleep(5)
     raise TimeoutError(f"vLLM on {port} did not start; see {OUT}/vllm_{port}.log")
 
-serve(USER_SIM, 1, 8001)
-serve(POLICIES[0], 0, 8000)"""),
+serve(POLICIES[0])   # the user simulator is the same server: USER_SIM == POLICIES[0]"""),
 ("code", """ELIG = json.load(open(W / "replay-qa/data/eligible_tasks.json"))["telecom"]
 TASKS5 = ELIG[:5]
 print(len(ELIG), "eligible telecom tasks; using", TASKS5)
@@ -65,7 +68,7 @@ print(len(ELIG), "eligible telecom tasks; using", TASKS5)
 def run(tag, policy, tasks, runs, extra=()):
     cmd = ["python", "-m", "replay.run.run", "--domain", "telecom", "--split", "train", "--tasks", *tasks,
            "--runs", str(runs), "--workers", "8", "--model", policy, "--base-url", "http://localhost:8000/v1",
-           "--api-key", "x", "--user-model", USER_SIM, "--user-base-url", "http://localhost:8001/v1",
+           "--api-key", "x", "--user-model", USER_SIM, "--user-base-url", USER_URL,
            "--user-api-key", "x", "--user-temperature", "0.7", "--out", str(OUT / tag), *extra]
     t = time.time()
     r = subprocess.run(cmd, cwd=W / "replay-qa", capture_output=True, text=True)
@@ -90,7 +93,7 @@ for r in rows("A_smoke"):
 ("md", """## B. Baselines: 5 tasks x 3 runs, both policies
 Record pass rate, agreement of the 3 runs, seconds and tokens per rollout, user tool errors, trace length."""),
 ("code", """for i, pol in enumerate(POLICIES):
-    if i: serve(pol, 0, 8000)
+    if i: serve(pol)
     run(f"B_{i}", pol, TASKS5, 3)
     rs = rows(f"B_{i}")
     print(pol, "rows", len(rs)); 
@@ -109,7 +112,7 @@ limited to the first 4 failed runs, 2 candidate steps each, 2 samples per arm.
 Stop rules: null arm flips in more than 30% of forks -> lower user temperature; horizon 99 rescues under half of forks ->
 the user simulator or environment is the problem (try Qwen3-8B-AWQ as user); over about 20 minutes per labelled trace -> fewer arms."""),
 ("code", """CHOSEN = 0   # set to the index of the policy with more near-miss failures
-serve(POLICIES[CHOSEN], 0, 8000)
+serve(POLICIES[CHOSEN])
 failed = [r for r in rows(f"B_{CHOSEN}") if not r["passed"]][:4]
 print(len(failed), "failed runs to label:", [(r["task"][:40], r["seed"]) for r in failed])
 saved = OUT / "C_input.jsonl"
