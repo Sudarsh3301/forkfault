@@ -86,9 +86,6 @@ class _User(UserSimulator):
             self.llm_args["seed"] = s
             return parent(message, state)
 
-        if plan_role == "user":
-            history = [UserMessage(role="user", content=f"[Note from your supervisor] {m.content}")
-                       if isinstance(m, SystemMessage) else m for m in history]
         reply = _retry(call, seed)
         self.llm_args["seed"] = seed
         return reply or UserMessage(role="user", content="Sorry, can you repeat that?")

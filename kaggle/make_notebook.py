@@ -70,7 +70,9 @@ def run(tag, policy, tasks, runs, extra=()):
     t = time.time()
     r = subprocess.run(cmd, cwd=W / "replay-qa", capture_output=True, text=True)
     open(OUT / f"{tag}.log", "w").write(r.stdout + r.stderr)
-    print(tag, "exit", r.returncode, f"{time.time()-t:.0f}s"); print(r.stderr[-1500:])
+    print(tag, "exit", r.returncode, f"{time.time()-t:.0f}s"); print(r.stdout[-1500:]); print(r.stderr[-1500:])
+    if r.returncode != 0:
+        raise RuntimeError(f"stage {tag} failed; see {OUT}/{tag}.log")
 
 def rows(tag, name="baselines.jsonl"):
     p = OUT / tag / name
@@ -80,8 +82,11 @@ Stop rule: no assistant tool calls in the first 3 turns means a parser or templa
 ("code", """run("A_smoke", POLICIES[0], TASKS5[:1], 1)
 for r in rows("A_smoke"):
     print({k: v for k, v in r.items() if not isinstance(v, (list, dict))})
-    text = json.dumps(r)
-    print("tool_calls mentions:", text.count('"tool_calls"'))"""),
+    agent_calls = sum(len(m.get("tool_calls") or []) for m in r["trajectory"] if m.get("role") == "assistant")
+    user_calls = sum(len(m.get("tool_calls") or []) for m in r["trajectory"] if m.get("role") == "user")
+    print("assistant tool calls:", agent_calls, "| user tool calls:", user_calls, "| messages:", len(r["trajectory"]))
+    if agent_calls == 0:
+        raise RuntimeError("the policy made no tool calls: check the vLLM tool parser and chat template before going on")"""),
 ("md", """## B. Baselines: 5 tasks x 3 runs, both policies
 Record pass rate, agreement of the 3 runs, seconds and tokens per rollout, user tool errors, trace length."""),
 ("code", """for i, pol in enumerate(POLICIES):
@@ -99,14 +104,21 @@ for i, pol in enumerate(POLICIES):
     for t, v in by.items(): print("  task", t, v)
     print("  pass rate", sum(bool(x) for v in by.values() for x in v), "/", sum(len(v) for v in by.values()))"""),
 ("md", """## C. Labels on the policy with more near-miss failures
-Hint horizons 1, 3 and all remaining gold actions (99). Each call regenerates the baselines with the same seeds.
+Hint horizons 1, 3 and all remaining gold actions (99), on stage B's saved runs of the chosen policy (no new baselines),
+limited to the first 4 failed runs, 2 candidate steps each, 2 samples per arm.
 Stop rules: null arm flips in more than 30% of forks -> lower user temperature; horizon 99 rescues under half of forks ->
 the user simulator or environment is the problem (try Qwen3-8B-AWQ as user); over about 20 minutes per labelled trace -> fewer arms."""),
 ("code", """CHOSEN = 0   # set to the index of the policy with more near-miss failures
 serve(POLICIES[CHOSEN], 0, 8000)
+failed = [r for r in rows(f"B_{CHOSEN}") if not r["passed"]][:4]
+print(len(failed), "failed runs to label:", [(r["task"][:40], r["seed"]) for r in failed])
+saved = OUT / "C_input.jsonl"
+saved.write_text("".join(json.dumps(r) + "\\n" for r in failed))
 for h in (1, 3, 99):
-    run(f"C_h{h}", POLICIES[CHOSEN], TASKS5, 3, extra=["--label", "--horizon", str(h), "-k", "2"])
-    print("labels:", len(rows(f"C_h{h}", "labels.jsonl")))"""),
+    run(f"C_h{h}", POLICIES[CHOSEN], sorted({r["task"] for r in failed}), 1,
+        extra=["--from-baselines", str(saved), "--label", "--horizon", str(h), "--candidates", "2", "-k", "2"])
+    for r in rows(f"C_h{h}", "labels.jsonl"):
+        print("  h", h, r["task"][:40], r["seed"], "label", r.get("label"), r.get("reason"), f"{r['seconds']}s", r.get("error", ""))"""),
 ("code", """%%bash
 cd /kaggle/working && tar czf out.tgz out && ls -la out.tgz"""),
 ]
