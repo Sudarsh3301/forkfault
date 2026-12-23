@@ -1,4 +1,4 @@
-# Upload the committed code as a private Kaggle dataset and push the fidelity notebook as a kernel on 2x T4.
+﻿# Upload the committed code as a private Kaggle dataset and push the fidelity notebook as a kernel on 2x T4.
 #   powershell -File kaggle\push.ps1            (first run creates the dataset; later runs add a version)
 param([string]$User = "danlesnar", [string]$Message = "update")
 $ErrorActionPreference = "Stop"
@@ -7,7 +7,7 @@ $Build = Join-Path $PSScriptRoot "build"
 $Data = Join-Path $Build "dataset"; $Kern = Join-Path $Build "kernel"
 New-Item -ItemType Directory -Force $Data, $Kern | Out-Null
 
-git -C $Root archive --format=tar.gz -o (Join-Path $Data "replay-qa.tgz") HEAD
+git -C $Root -c core.autocrlf=false archive --format=tar.gz -o (Join-Path $Data "replay-qa.tgz") HEAD
 @{ title = "replay-qa"; id = "$User/replay-qa"; licenses = @(@{ name = "other" }) } |
     ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Data "dataset-metadata.json") -Encoding ascii
 
@@ -23,3 +23,4 @@ Copy-Item (Join-Path $PSScriptRoot "fidelity.ipynb") $Kern -Force
 kaggle kernels push -p $Kern --accelerator NvidiaTeslaT4
 Write-Host "status: kaggle kernels status $User/replay-qa-fidelity"
 Write-Host "output: kaggle kernels output $User/replay-qa-fidelity -p out\kaggle"
+

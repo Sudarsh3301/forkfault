@@ -32,7 +32,7 @@ if [ -n "$TGZ" ]; then mkdir replay-qa && tar xzf "$TGZ" -C replay-qa && echo "c
 else git clone -q https://x-access-token:${GH_TOKEN}@github.com/Sudarsh3301/replay-qa.git && echo "code from GitHub"; fi
 git clone -q https://github.com/sierra-research/tau2-bench.git /tmp/tau2-bench
 cd /tmp/tau2-bench && git checkout -q fc0055dc4e0a316c3f83133267fbd6faaa770992
-git apply /kaggle/working/replay-qa/patches/tau2-resume-step-count.patch
+sed -i 's/\r$//' /kaggle/working/replay-qa/patches/*.patch && git apply /kaggle/working/replay-qa/patches/tau2-resume-step-count.patch
 pip install -q -e .
 nvidia-smi --query-gpu=name,memory.total --format=csv"""),
 ("code", """spec = f"vllm=={VLLM_VERSION}" if VLLM_VERSION else "vllm"
@@ -116,5 +116,6 @@ nb = {"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "p
                  **({} if k == "md" else {"outputs": [], "execution_count": None})} for k, src in CELLS]}
 Path(__file__).with_name("fidelity.ipynb").write_text(json.dumps(nb, indent=1))
 print("cells", len(CELLS))
+
 
 
