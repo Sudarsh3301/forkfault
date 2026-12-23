@@ -1,0 +1,85 @@
+"""Screen candidate steps with replays, confirm the best, and label the failure."""
+import random
+from typing import Protocol
+
+SCREEN_ARMS = ("plan", "placebo", "wrong_step", "resample", "null")
+
+
+class Rollout(Protocol):
+    def __call__(self, trace, step: int, arm: str, seed: int, **kw) -> bool:
+        """Replay from `step` and say whether the task passed.
+
+        For arm "wrong_step", `step` is where the plan is injected and the
+        keyword `plan_step` is the step the plan was written for.
+        """
+
+
+def stable(outcomes):
+    """Keep a task only if its three no-change runs agree."""
+    if len(outcomes) != 3:
+        raise ValueError("need exactly 3 no-change outcomes")
+    return len(set(outcomes)) == 1
+
+
+def _wrong_step(t, candidates, forkable_steps, min_gap=3):
+    """A forkable step away from t and the candidates, later than t if possible; else None."""
+    far = [s for s in forkable_steps if abs(s - t) >= min_gap and s not in candidates]
+    pool = [s for s in far if s > t] or far
+    return random.Random(t).choice(pool) if pool else None
+
+
+NO_WRONG_STEP = "no forkable step at least 3 away from the plan step and outside the candidates"
+
+
+def label_trace(trace, candidates, n_steps, rollout: Rollout,
+                delta=0.5, max_null=0.25, k=4, n_confirm=2, forkable_steps=None):
+    used = 0
+    if forkable_steps is None:
+        steps = getattr(trace, "steps", None)
+        if steps is None:
+            raise ValueError("forkable_steps is required: the trace has no steps to read roles from")
+        # step 0 is the opening message: there is no history to resume from
+        forkable_steps = [i for i, s in enumerate(steps) if i > 0 and s.role == "assistant"]
+    wrong = {t: _wrong_step(t, candidates, forkable_steps) for t in candidates}
+
+    def rates(t, seeds):
+        nonlocal used
+        out = {}
+        for arm in SCREEN_ARMS:
+            if arm == "wrong_step" and wrong[t] is None:
+                out["p_wrong"] = None
+                continue
+            if arm == "wrong_step":
+                passed = [rollout(trace, wrong[t], arm, s, plan_step=t) for s in seeds]
+            else:
+                passed = [rollout(trace, t, arm, s) for s in seeds]
+            used += len(passed)
+            key = "p_wrong" if arm == "wrong_step" else "p_" + arm
+            out[key] = sum(map(bool, passed)) / len(passed)
+        return out
+
+    def margin(r):
+        return r["p_plan"] - max(r["p_null"], r["p_placebo"])
+
+    screen = {t: rates(t, [0]) for t in candidates}
+    best = sorted(candidates, 
+                  key=lambda t: (-margin(screen[t]), -screen[t]["p_plan"], t))[:n_confirm]
+    # fresh seeds: the screening sample that selected a step is not counted again
+    soft = {t: {**rates(t, range(1, k + 1)), "n_samples": k, "wrong_step": wrong[t],
+                "wrong_skipped": None if wrong[t] is not None else NO_WRONG_STEP}
+            for t in sorted(best)}
+
+    rescuing = [t for t, r in soft.items() if margin(r) >= delta and r["p_null"] <= max_null]
+    reason = None
+    if not rescuing:
+        if not soft:
+            reason = "no_candidates"
+        elif any(r["p_null"] > max_null for r in soft.values()):
+            reason = "null_too_high"
+        elif any(r["p_plan"] >= delta and r["p_placebo"] >= r["p_plan"] for r in soft.values()):
+            reason = "placebo_matches_plan"
+        else:
+            reason = "no_fixable_step"
+    return {"label": rescuing[0] if rescuing else None, "reason": reason,
+            "rescuing": rescuing, "soft": soft, "rollouts": used,
+            "wrong_skipped": {t: NO_WRONG_STEP for t in sorted(candidates) if wrong[t] is None}}
