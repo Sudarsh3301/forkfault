@@ -6,14 +6,19 @@ from pathlib import Path
 CELLS = [
 ("md", """# Fidelity run: telecom, 2x T4
 
-Needs: accelerator GPU T4 x2, internet on, secrets `GH_TOKEN` (read access to replay-qa) and `HF_TOKEN`.
+Needs: accelerator GPU T4 x2 and internet on. Code comes from the attached private dataset `replay-qa`
+(built by kaggle/push.ps1); if that is missing, a `GH_TOKEN` secret with read access to the repo is used instead.
 Stages: A smoke (one task), B baselines (5 tasks x 3 runs x 2 policies), C labels with hint horizons 1, 3, all.
 Stop rules are printed after each stage."""),
 ("code", """import os, json, subprocess, time, pathlib
-from kaggle_secrets import UserSecretsClient
-s = UserSecretsClient()
-os.environ["GH_TOKEN"] = s.get_secret("GH_TOKEN")
-os.environ["HF_TOKEN"] = s.get_secret("HF_TOKEN")
+try:   # secrets are optional: the code can also come from the attached replay-qa dataset, and the models are public
+    from kaggle_secrets import UserSecretsClient
+    s = UserSecretsClient()
+    for k in ("GH_TOKEN", "HF_TOKEN"):
+        try: os.environ[k] = s.get_secret(k)
+        except Exception: pass
+except Exception:
+    pass
 W = pathlib.Path("/kaggle/working"); OUT = W / "out"; OUT.mkdir(exist_ok=True)
 POLICIES = ["Jarrodbarnes/Qwen3-4B-tau2-grpo-v1", "Jarrodbarnes/Qwen3-4B-tau2-sft1"]
 USER_SIM = "Qwen/Qwen3-4B-Instruct-2507"
@@ -22,7 +27,9 @@ VLLM_VERSION = ""   # pin here if the latest vLLM does not start on T4 (Turing, 
 set -e
 cd /kaggle/working
 rm -rf replay-qa tau2-bench
-git clone -q https://x-access-token:${GH_TOKEN}@github.com/Sudarsh3301/replay-qa.git
+TGZ=$(find /kaggle/input -name 'replay-qa.tgz' 2>/dev/null | head -1)
+if [ -n "$TGZ" ]; then mkdir replay-qa && tar xzf "$TGZ" -C replay-qa && echo "code from $TGZ"
+else git clone -q https://x-access-token:${GH_TOKEN}@github.com/Sudarsh3301/replay-qa.git && echo "code from GitHub"; fi
 git clone -q https://github.com/sierra-research/tau2-bench.git
 cd tau2-bench && git checkout -q fc0055dc4e0a316c3f83133267fbd6faaa770992
 git apply ../replay-qa/patches/tau2-resume-step-count.patch
