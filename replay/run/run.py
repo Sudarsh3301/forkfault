@@ -172,20 +172,27 @@ def null_check(env, grader, policy, log, run, name="nullcheck"):
         print(name, json.dumps(row), flush=True)
 
 
-def sweep(env, grader, policy, log, run, n_steps, k):
-    """Pass rate of k policy samples at temperature 0.7, resumed from n evenly spaced agent steps.
+def sweep(env, grader, policy, log, run, n_steps, k, at=None, seed_offset=0):
+    """Pass rate of k policy samples at temperature 0.7, resumed from agent steps of a run.
 
-    Needs no gold actions: the step after which the pass rate drops most is where the run was lost.
+    The steps are `at` (explicit, for a bisection) or n evenly spaced usable steps. Needs no gold
+    actions. seed_offset gives fresh seeds, so a confirmation does not reuse the sample that found a drop.
     """
     task, h, _ = run
     trace = env.trace(h)
     usable = usable_steps(env, trace)
-    picks = sorted({usable[round(i * (len(usable) - 1) / max(n_steps - 1, 1))] for i in range(n_steps)}) if usable else []
+    if at is not None:
+        bad = [s for s in at if s not in usable]
+        assert not bad, f"{task.id}/{h.seed}: steps {bad} are not usable agent steps {usable}"
+        picks = sorted(set(at))
+    else:
+        picks = sorted({usable[round(i * (len(usable) - 1) / max(n_steps - 1, 1))] for i in range(n_steps)}) if usable else []
     rollout = make_rollout(env, grader, policy, {})
+    seeds = range(1 + seed_offset, k + 1 + seed_offset)
     with ThreadPoolExecutor(INNER_WORKERS) as pool:
         for step in picks:
-            passed = sum(map(bool, pool.map(lambda seed: rollout(trace, step, "explore", seed), range(1, k + 1))))
-            row = {"task": task.id, "seed": h.seed, "step": step, "passed": passed, "k": k}
+            passed = sum(map(bool, pool.map(lambda seed: rollout(trace, step, "explore", seed), seeds)))
+            row = {"task": task.id, "seed": h.seed, "step": step, "passed": passed, "k": k, "seed_offset": seed_offset}
             log("sweep", row)
             print("sweep", json.dumps(row), flush=True)
 
@@ -219,6 +226,9 @@ def parse(argv=None):
                    help="resume every PASSED run unchanged from two steps: a working resume mostly passes")
     p.add_argument("--sweep", type=int, default=0, metavar="N",
                    help="on every failed run, k policy samples at temperature 0.7 from N spaced agent steps")
+    p.add_argument("--sweep-at", type=json.loads, default=None,
+                   help='JSON {"task/seed": [steps]}: sweep exactly these steps (runs not listed are skipped)')
+    p.add_argument("--seed-offset", type=int, default=0, help="sweep seeds start at 1 + this, for fresh samples")
     p.add_argument("--label-rule", choices=("earliest", "latest"), default="earliest",
                    help="which confirmed step becomes the label")
     p.add_argument("--label-arm", choices=("plan", "swap"), default="plan",
@@ -298,8 +308,13 @@ def main(argv=None):
                      [r for r in runs if r[2]])
     if a.null_check:
         each_failure("nullcheck", lambda r: null_check(env, grader, policy, log, r))
-    if a.sweep:
-        each_failure("sweep", lambda r: sweep(env, grader, policy, log, r, a.sweep, a.k))
+    if a.sweep_at:
+        chosen = [r for r in failures if f"{r[0].id}/{r[1].seed}" in a.sweep_at]
+        each_failure("sweep", lambda r: sweep(env, grader, policy, log, r, 0, a.k,
+                                              at=a.sweep_at[f"{r[0].id}/{r[1].seed}"], seed_offset=a.seed_offset),
+                     chosen)
+    elif a.sweep:
+        each_failure("sweep", lambda r: sweep(env, grader, policy, log, r, a.sweep, a.k, seed_offset=a.seed_offset))
     if a.localise:
         each_failure("localise", lambda r: localise(env, grader, policy, log, r, a.candidates, a.k))
 

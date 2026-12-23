@@ -171,7 +171,14 @@ def replay_flags():
     arms = sorted({r.get("arm") for r in rows("E2", "rollouts.jsonl")}, key=str)
     assert sweeps and labels and not any("error" in r for r in labels) and "explore" in arms, \
         f"sweep {len(sweeps)}, labels {labels}, arms {arms}\n{log[-3000:]}"
-    return f"{len(pos)} poscheck, {len(sweeps)} sweep rows, labels {[(r['label'], r['reason']) for r in labels]}, arms {arms}"
+    first = next(r for r in saved if "trajectory" in r and not r["passed"])
+    step = next(i for i, m in enumerate(first["trajectory"]) if i > 0 and m["role"] == "assistant")
+    at = json.dumps({f"{first['task']}/{first['seed']}": [step]})
+    log = run("E3", "--from-baselines", str(tmp / "B/baselines.jsonl"), "--sweep-at", at, "-k", "1", "--seed-offset", "100")
+    picked = rows("E3", "sweep.jsonl")
+    assert len(picked) == 1 and picked[0]["step"] == step and picked[0]["seed_offset"] == 100, f"{picked}\n{log[-3000:]}"
+    return (f"{len(pos)} poscheck, {len(sweeps)} sweep rows, labels {[(r['label'], r['reason']) for r in labels]}, "
+            f"arms {arms}, sweep-at step {step} seed offset 100")
 
 
 check("archive: LF only, patches apply", archive)
