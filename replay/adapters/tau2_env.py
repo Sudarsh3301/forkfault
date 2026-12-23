@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from importlib.metadata import version
 
 from tau2.data_model.message import AssistantMessage, SystemMessage, ToolMessage, UserMessage
+from tau2.data_model.simulation import TerminationReason
 from tau2.data_model.tasks import InitialState, RewardType, Task
 from tau2.evaluator.evaluator import EvaluationType, evaluate_simulation
 from tau2.orchestrator.orchestrator import Orchestrator, Role
@@ -177,6 +178,11 @@ class Tau2Grader:
         if criteria is not None:
             criteria.reward_basis = [b for b in criteria.reward_basis if b != RewardType.NL_ASSERTION]
         run = h.orch._finalize()
+        stopped = run.termination_reason
+        if stopped == TerminationReason.MAX_STEPS:
+            # tau2 scores a run that hits max_steps as 0 without looking at the DB. Agent and user
+            # often trade goodbyes until the cap after the work is done, so grade what was done.
+            run = run.model_copy(update={"termination_reason": TerminationReason.USER_STOP})
         info = evaluate_simulation(run, task, EvaluationType.ALL, solo_mode=False, domain=self.domain)
-        reason = f"{run.termination_reason.value} {info.reward_breakdown or info.info}"
+        reason = f"{stopped.value} {info.reward_breakdown or info.info}"
         return Verdict(passed=info.reward == 1.0, reason=reason, integrity_ok=True)

@@ -80,7 +80,7 @@ def rows(tag, name="baselines.jsonl"):
 
 
 import re as _re
-_m = _re.search(r'DOMAINS = \["(\w+)"', "".join(cells))
+_m = _re.search(r'DOMAINS = \["(\w+)"', "".join(cells)) or _re.search(r'"--domain", "(\w+)"', "".join(cells))
 DOMAIN = _m.group(1) if _m else "telecom"   # test the domain the notebook runs first
 
 
@@ -157,6 +157,23 @@ def gpu_memory(t4_gib=15.0, other_gib=1.85, tp_extra_gib=0.5, min_convs=3):
     return "; ".join(out)
 
 
+def replay_flags():
+    """Positive control, explore sweep and swap labels (latest) on stage B's saved runs."""
+    saved = [json.loads(l) for l in (tmp / "B/baselines.jsonl").read_text("utf8").splitlines()]
+    as_passed = tmp / "E_passed.jsonl"   # locally nothing passes: mark the runs passed to exercise the path
+    as_passed.write_text("".join(json.dumps({**r, "passed": True}) + "\n" for r in saved if "trajectory" in r), "utf8")
+    log = run("E1", "--from-baselines", str(as_passed), "--positive-check")
+    pos = rows("E1", "poscheck.jsonl")
+    assert pos and all("passed" in r for r in pos), f"poscheck rows {pos}\n{log[-3000:]}"
+    log = run("E2", "--from-baselines", str(tmp / "B/baselines.jsonl"), "--sweep", "2", "-k", "1",
+              "--label", "--label-arm", "swap", "--label-rule", "latest", "--candidates", "1")
+    sweeps, labels = rows("E2", "sweep.jsonl"), rows("E2", "labels.jsonl")
+    arms = sorted({r.get("arm") for r in rows("E2", "rollouts.jsonl")}, key=str)
+    assert sweeps and labels and not any("error" in r for r in labels) and "explore" in arms, \
+        f"sweep {len(sweeps)}, labels {labels}, arms {arms}\n{log[-3000:]}"
+    return f"{len(pos)} poscheck, {len(sweeps)} sweep rows, labels {[(r['label'], r['reason']) for r in labels]}, arms {arms}"
+
+
 check("archive: LF only, patches apply", archive)
 check("gpu memory: weights + KV cache fit a T4", gpu_memory)
 check("notebook: cells compile, flags exist", notebook)
@@ -165,5 +182,6 @@ check("stage A: 1 run", lambda: baselines("A", 1))
 check("stage B: 2 runs", lambda: baselines("B", 2))
 check("stage C: fork and label", labels)
 check("stage D: null-check and localise", calibration_flags)
+check("stage E: positive check, sweep, swap labels", replay_flags)
 print(f"{'FAILED: ' + ', '.join(failed) if failed else 'ALL PASS'} (logs in {tmp})")
 sys.exit(1 if failed else 0)

@@ -30,6 +30,7 @@ from replay.run.plans import make_fixes, make_swaps, next_action, swap_candidate
 
 
 BUDGET_MARGIN = 10
+INNER_WORKERS = 4   # parallel rollouts within one run's sweep or labelling, on top of --workers runs
 
 
 class Log:
@@ -154,8 +155,12 @@ def localise(env, grader, policy, log, run, n_candidates, k):
         print("localise", json.dumps(row), flush=True)
 
 
-def null_check(env, grader, policy, log, run):
-    """Resumes a run unchanged from about 1/3 and 2/3 of its trace, with a new seed."""
+def null_check(env, grader, policy, log, run, name="nullcheck"):
+    """Resumes a run unchanged from about 1/3 and 2/3 of its trace, with a new seed.
+
+    On failed runs it measures noise (flips to pass); on passed runs ("poscheck") it is the
+    positive control: a working resume should mostly pass again.
+    """
     task, h, _ = run
     trace = env.trace(h)
     usable = usable_steps(env, trace)
@@ -163,8 +168,26 @@ def null_check(env, grader, policy, log, run):
     for step in sorted({min(usable, key=lambda s: abs(s - len(trace.steps) * i / 3)) for i in (1, 2)} if usable else ()):
         row = {"task": task.id, "seed": h.seed, "resume_seed": h.seed + 1000, "step": step,
                "passed": rollout(trace, step, "null", h.seed + 1000)}
-        log("nullcheck", row)
-        print("nullcheck", json.dumps(row), flush=True)
+        log(name, row)
+        print(name, json.dumps(row), flush=True)
+
+
+def sweep(env, grader, policy, log, run, n_steps, k):
+    """Pass rate of k policy samples at temperature 0.7, resumed from n evenly spaced agent steps.
+
+    Needs no gold actions: the step after which the pass rate drops most is where the run was lost.
+    """
+    task, h, _ = run
+    trace = env.trace(h)
+    usable = usable_steps(env, trace)
+    picks = sorted({usable[round(i * (len(usable) - 1) / max(n_steps - 1, 1))] for i in range(n_steps)}) if usable else []
+    rollout = make_rollout(env, grader, policy, {})
+    with ThreadPoolExecutor(INNER_WORKERS) as pool:
+        for step in picks:
+            passed = sum(map(bool, pool.map(lambda seed: rollout(trace, step, "explore", seed), range(1, k + 1))))
+            row = {"task": task.id, "seed": h.seed, "step": step, "passed": passed, "k": k}
+            log("sweep", row)
+            print("sweep", json.dumps(row), flush=True)
 
 
 def parse(argv=None):
@@ -192,6 +215,10 @@ def parse(argv=None):
                    help="on every failed run, try one step's fix at that step and about 3 steps either side")
     p.add_argument("--null-check", action="store_true",
                    help="resume every failed run unchanged from two steps, to measure outcome flips")
+    p.add_argument("--positive-check", action="store_true",
+                   help="resume every PASSED run unchanged from two steps: a working resume mostly passes")
+    p.add_argument("--sweep", type=int, default=0, metavar="N",
+                   help="on every failed run, k policy samples at temperature 0.7 from N spaced agent steps")
     p.add_argument("--label-rule", choices=("earliest", "latest"), default="earliest",
                    help="which confirmed step becomes the label")
     p.add_argument("--label-arm", choices=("plan", "swap"), default="plan",
@@ -255,7 +282,7 @@ def main(argv=None):
                 outcome = "not applicable" if passed is None else f"passed={passed}"
                 print(f"arm {arm}: {outcome} {time.perf_counter() - t0:.0f}s", flush=True)
 
-    def each_failure(name, work):
+    def each_failure(name, work, which=None):
         def safe(run):
             try:
                 work(run)
@@ -264,10 +291,15 @@ def main(argv=None):
                 log(name, {"task": run[0].id, "seed": run[1].seed, "error": repr(e)})
 
         with ThreadPoolExecutor(a.workers) as pool:
-            list(pool.map(safe, failures))
+            list(pool.map(safe, failures if which is None else which))
 
+    if a.positive_check:
+        each_failure("poscheck", lambda r: null_check(env, grader, policy, log, r, "poscheck"),
+                     [r for r in runs if r[2]])
     if a.null_check:
         each_failure("nullcheck", lambda r: null_check(env, grader, policy, log, r))
+    if a.sweep:
+        each_failure("sweep", lambda r: sweep(env, grader, policy, log, r, a.sweep, a.k))
     if a.localise:
         each_failure("localise", lambda r: localise(env, grader, policy, log, r, a.candidates, a.k))
 
@@ -287,8 +319,10 @@ def main(argv=None):
                 rollout, extra = make_rollout(env, grader, policy, fixes), {}
             t0 = time.perf_counter()
             try:
-                result = label_trace(trace, cands, len(trace.steps), rollout, k=a.k,
-                                     forkable_steps=env.forkable_steps(trace), rule=a.label_rule, **extra)
+                with ThreadPoolExecutor(INNER_WORKERS) as inner:
+                    result = label_trace(trace, cands, len(trace.steps), rollout, k=a.k,
+                                         forkable_steps=env.forkable_steps(trace), rule=a.label_rule,
+                                         map_fn=inner.map, **extra)
             except Exception as e:
                 logger.exception(f"labelling failed: {task.id} seed {h.seed}")
                 result = {"error": repr(e)}

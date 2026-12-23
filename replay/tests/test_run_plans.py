@@ -53,6 +53,16 @@ class PlansTest(unittest.TestCase):
         self.assertEqual(make_swaps(task, trace, [2, 3, 4], writes), {2: gold[1], 3: gold[2], 4: gold[2]})
         self.assertEqual(swap_candidates(task, trace, [1, 2, 3, 4], writes, n=1), [3, 4])
 
+    def test_swap_matches_the_write_the_agent_attempted(self):
+        writes = {"cancel_order", "return_items"}
+        gold = [action("assistant", "return_items", order_id="#1"), action("assistant", "cancel_order", order_id="#2")]
+        task = NS(evaluation_criteria=NS(actions=gold))
+        trace = Trace([Step("assistant", "hi"),
+                       Step("assistant", tool_calls=[{"name": "cancel_order", "arguments": {"order_id": "#9"}}]),
+                       Step("assistant", "anything else?")])
+        self.assertIs(next_write(task, trace, 1, writes), gold[1])  # the wrong cancel gets the gold cancel
+        self.assertIs(next_write(task, trace, 2, writes), gold[0])  # a text turn gets the first missing write
+
 
 if __name__ == "__main__":
     unittest.main()

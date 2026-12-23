@@ -46,8 +46,11 @@ def next_write(task, trace, step, writes):
     Reads are skipped: a gold lookup the agent did another way would otherwise stay
     "next" for the rest of the run, and a swap would inject a useless read.
     """
-    return next((a for a in remaining_actions(task, trace, step)
-                 if a.requestor == "assistant" and a.name in writes), None)
+    left = [a for a in remaining_actions(task, trace, step) if a.requestor == "assistant" and a.name in writes]
+    # the agent's own write at this step names which gold write it was attempting: a wrong cancel
+    # is fixed by the gold cancel, not by whatever gold write happens to come first
+    own = {c["name"] for c in trace.steps[step].tool_calls} if step < len(trace.steps) else set()
+    return next((a for a in left if a.name in own), left[0] if left else None)
 
 
 def make_swaps(task, trace, steps, writes=None):

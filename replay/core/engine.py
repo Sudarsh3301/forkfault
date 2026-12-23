@@ -35,7 +35,7 @@ def make_rollout(env, grader, policy, fixes, swaps=None):
             plan = fixes[plan_step]
             assert step != plan_step and step in env.forkable_steps(trace), (
                 f"wrong_step needs a forkable step other than {plan_step}, got {step}")
-        elif arm not in ("null", "resample"):
+        elif arm not in ("null", "resample", "explore"):
             raise ValueError(f"unknown arm: {arm}")
 
         fork = env.fork(trace.handle, step, seed=seed)
@@ -58,7 +58,9 @@ def make_rollout(env, grader, policy, fixes, swaps=None):
                         if _action(action) != real:
                             break
                 else:
-                    action = policy(messages, 0.0, seed)
+                    # explore: the policy samples at 0.7 for the whole resume, to measure how often
+                    # the run can still be won from this step without any gold information
+                    action = policy(messages, 0.7 if arm == "explore" else 0.0, seed)
                 first = False
                 env.step(fork, action)
             return grader.grade(fork, trace).passed

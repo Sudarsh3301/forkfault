@@ -34,7 +34,7 @@ NO_WRONG_STEP = "no forkable step at least 3 away from the plan step and outside
 
 def label_trace(trace, candidates, n_steps, rollout: Rollout,
                 delta=0.5, max_null=0.25, k=4, n_confirm=2, forkable_steps=None, rule="earliest",
-                arms=SCREEN_ARMS, fix="plan"):
+                arms=SCREEN_ARMS, fix="plan", map_fn=map):
     """rule picks the label among the confirmed steps: "earliest" or "latest".
 
     arms are the arms replayed at each candidate; fix is the one that must beat the
@@ -68,9 +68,9 @@ def label_trace(trace, candidates, n_steps, rollout: Rollout,
                 out["p_wrong"] = None
                 continue
             if arm == "wrong_step":
-                passed = [rollout(trace, wrong[t], arm, s, plan_step=t) for s in seeds]
+                passed = list(map_fn(lambda s: rollout(trace, wrong[t], arm, s, plan_step=t), seeds))
             else:
-                passed = [rollout(trace, t, arm, s) for s in seeds]
+                passed = list(map_fn(lambda s: rollout(trace, t, arm, s), seeds))  # map_fn may run seeds in parallel
             used += len(passed)
             key = "p_wrong" if arm == "wrong_step" else "p_" + arm
             out[key] = sum(map(bool, passed)) / len(passed)  # None (not applicable) counts as a fail
