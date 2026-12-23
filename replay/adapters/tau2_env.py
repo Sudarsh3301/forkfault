@@ -142,6 +142,14 @@ class Tau2Env:
             handle=h,
         )
 
+    def write_tools(self) -> set[str]:
+        """Names of the agent tools that change the database (tau2's ToolType.WRITE)."""
+        if not hasattr(self, "_writes"):
+            from tau2.environment.toolkit import ToolType, get_tool_types
+            tools = registry.get_env_constructor(self.domain)().tools
+            self._writes = {n for n, t in get_tool_types(tools).items() if t == ToolType.WRITE}
+        return self._writes
+
     def forkable_steps(self, trace: Trace) -> list[int]:
         # step 0 is tau2's fixed greeting: there is no history to resume from
         return [i for i, s in enumerate(trace.steps) if i > 0 and s.role == "assistant"]

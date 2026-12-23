@@ -1,7 +1,7 @@
 import unittest
 
 from replay.labels.candidates import candidates, expand, from_entropy, from_tagger
-from replay.labels.label import label_trace, stable
+from replay.labels.label import SWAP_ARMS, label_trace, stable
 
 
 def world(fixable=(), null=lambda seed: False, placebo=lambda t, seed: False, calls=None):
@@ -99,6 +99,23 @@ class LabelTests(unittest.TestCase):
         self.assertTrue(all(12 - step >= 3 for step, arm, *_ in calls if arm == "wrong_step"))
         with self.assertRaises(ValueError):
             label_trace("trace", [4], 14, world())
+
+    def test_swap_against_null_only(self):
+        calls = []
+
+        def rollout(trace, step, arm, seed, **kw):
+            calls.append(arm)
+            return {"swap": step == 3, "null": False}[arm]
+
+        r = label_trace("trace", [1, 3, 5], 12, rollout, arms=SWAP_ARMS, fix="swap")
+        self.assertEqual((r["label"], r["reason"], r["fix_arm"]), (3, None, "swap"))
+        self.assertEqual(set(calls), {"swap", "null"})
+        self.assertEqual(r["rollouts"], 3 * 2 + 2 * 2 * 4)  # screen 3 x 2 arms, confirm 2 x 2 arms x 4
+        self.assertNotIn("wrong_skipped", r)
+        nothing = label_trace("trace", [1, 3], 12, lambda *a, **k: None, arms=SWAP_ARMS, fix="swap")
+        self.assertEqual((nothing["label"], nothing["reason"]), (None, "no_fixable_step"))
+        with self.assertRaises(ValueError):
+            label_trace("trace", [1], 12, rollout, arms=("swap",), fix="swap")
 
     def test_stability_filter(self):
         self.assertTrue(stable([False, False, False]))

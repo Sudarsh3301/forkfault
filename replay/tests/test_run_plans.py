@@ -2,7 +2,8 @@ import unittest
 from types import SimpleNamespace as NS
 
 from replay.core.interfaces import Step, Trace
-from replay.run.plans import make_fixes, make_swaps, next_action
+from replay.run.plans import (make_fixes, make_swaps, next_action, next_write, swap_candidates,
+                              wrong_write_steps)
 
 
 def action(requestor, name, **arguments):
@@ -32,6 +33,25 @@ class PlansTest(unittest.TestCase):
         self.assertIs(next_action(task, trace, 3), gold[1])
         self.assertIs(next_action(task, trace, 4), gold[2])
         self.assertEqual(make_swaps(task, trace, [3, 4]), {3: gold[1]})  # the user's action is not swappable
+
+    def test_write_swaps_skip_unmatched_reads_and_find_wrong_writes(self):
+        writes = {"cancel_order", "exchange_items"}
+        gold = [action("assistant", "find_user_by_email", email="a@b"),  # agent used name+zip instead
+                action("assistant", "exchange_items", order_id="#1", item_ids=["x", "y"]),
+                action("assistant", "cancel_order", order_id="#2")]
+        task = NS(evaluation_criteria=NS(actions=gold))
+        calls = lambda name, **args: [{"name": name, "arguments": args}]
+        trace = Trace([Step("assistant", "hi"),
+                       Step("assistant", tool_calls=calls("find_user_by_name_zip", zip="1")),
+                       Step("assistant", tool_calls=calls("exchange_items", order_id="#1", item_ids=["y", "x"])),
+                       Step("assistant", tool_calls=calls("cancel_order", order_id="#3")),  # wrong order
+                       Step("assistant", "done")])
+        self.assertIs(next_action(task, trace, 2), gold[0])  # the read stays "next" for good
+        self.assertIs(next_write(task, trace, 2, writes), gold[1])
+        self.assertIs(next_write(task, trace, 3, writes), gold[2])  # item order does not matter
+        self.assertEqual(wrong_write_steps(task, trace, writes), [3])
+        self.assertEqual(make_swaps(task, trace, [2, 3, 4], writes), {2: gold[1], 3: gold[2], 4: gold[2]})
+        self.assertEqual(swap_candidates(task, trace, [1, 2, 3, 4], writes, n=1), [3, 4])
 
 
 if __name__ == "__main__":

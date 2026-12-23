@@ -6,10 +6,20 @@ label means "fixable with an oracle hint". The placebo plan is engine.PLACEBO_PL
 import json
 
 
+def _norm(v):
+    """Lists of plain values compare as sets: ["b", "a"] and ["a", "b"] are the same argument."""
+    if isinstance(v, dict):
+        return {k: _norm(x) for k, x in v.items()}
+    if isinstance(v, list):
+        v = [_norm(x) for x in v]
+        return sorted(v, key=json.dumps) if all(not isinstance(x, (dict, list)) for x in v) else v
+    return v
+
+
 def _key(requestor, name, arguments):
     # 2.0 and 2 are the same argument, as they are to tau2's evaluator
     args = json.loads(json.dumps(arguments or {}), parse_float=lambda x: int(float(x)) if float(x).is_integer() else float(x))
-    return requestor, name, json.dumps(args, sort_keys=True)
+    return requestor, name, json.dumps(_norm(args), sort_keys=True)
 
 
 def remaining_actions(task, trace, step):
@@ -30,10 +40,43 @@ def next_action(task, trace, step):
     return next(iter(remaining_actions(task, trace, step)), None)
 
 
-def make_swaps(task, trace, steps):
-    """The `swaps` dict engine.make_rollout expects: steps whose next gold action is the agent's."""
+def next_write(task, trace, step, writes):
+    """The first gold write call of the agent not yet made before `step`; None if all are.
+
+    Reads are skipped: a gold lookup the agent did another way would otherwise stay
+    "next" for the rest of the run, and a swap would inject a useless read.
+    """
+    return next((a for a in remaining_actions(task, trace, step)
+                 if a.requestor == "assistant" and a.name in writes), None)
+
+
+def make_swaps(task, trace, steps, writes=None):
+    """The `swaps` dict engine.make_rollout expects.
+
+    With `writes` (the domain's write tool names): the next gold write per step.
+    Without: the next gold action, if it is the agent's.
+    """
+    if writes is not None:
+        nexts = {step: next_write(task, trace, step, writes) for step in steps}
+        return {step: a for step, a in nexts.items() if a is not None}
     nexts = {step: next_action(task, trace, step) for step in steps}
     return {step: a for step, a in nexts.items() if a is not None and a.requestor == "assistant"}
+
+
+def wrong_write_steps(task, trace, writes):
+    """Agent steps that make a write call no gold action matches."""
+    criteria = task.evaluation_criteria
+    gold = {_key(a.requestor, a.name, a.arguments) for a in (criteria.actions or [])} if criteria else set()
+    return [i for i, s in enumerate(trace.steps) if s.role == "assistant"
+            and any(c["name"] in writes and _key("assistant", c["name"], c["arguments"]) not in gold
+                    for c in s.tool_calls)]
+
+
+def swap_candidates(task, trace, usable, writes, n):
+    """The last n usable steps with a gold write still to make, plus every wrong write among them."""
+    swappable = [s for s in usable if next_write(task, trace, s, writes) is not None]
+    wrong = set(wrong_write_steps(task, trace, writes)) & set(swappable)
+    return sorted(set(swappable[-n:]) | wrong)
 
 
 def action_text(action):

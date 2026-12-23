@@ -24,9 +24,9 @@ from tau2.registry import registry
 
 from replay.adapters.tau2_env import Tau2Env, Tau2Grader
 from replay.core.engine import make_rollout
-from replay.labels.label import label_trace
+from replay.labels.label import SWAP_ARMS, label_trace
 from replay.run.llm import make_policy, make_user_factory
-from replay.run.plans import make_fixes, make_swaps, next_action
+from replay.run.plans import make_fixes, make_swaps, next_action, swap_candidates
 
 
 BUDGET_MARGIN = 10
@@ -194,6 +194,9 @@ def parse(argv=None):
                    help="resume every failed run unchanged from two steps, to measure outcome flips")
     p.add_argument("--label-rule", choices=("earliest", "latest"), default="earliest",
                    help="which confirmed step becomes the label")
+    p.add_argument("--label-arm", choices=("plan", "swap"), default="plan",
+                   help="swap: put the next gold write call at the step, against null only "
+                        "(candidates: last --candidates steps with a gold write left, plus wrong writes)")
     p.add_argument("--candidates", type=int, default=4)
     p.add_argument("--horizon", type=int, default=1, help="gold actions named per plan")
     p.add_argument("-k", type=int, default=4)
@@ -272,17 +275,25 @@ def main(argv=None):
         def label(run):
             task, h, _ = run
             trace = env.trace(h)
-            cands, fixes = candidates_and_fixes(env, task, trace, a.candidates, a.horizon)
+            if a.label_arm == "swap":
+                writes = env.write_tools()
+                cands = swap_candidates(task, trace, usable_steps(env, trace), writes, a.candidates)
+                swaps = make_swaps(task, trace, cands, writes)
+                fixes = {s: f"swap {g.name} {json.dumps(g.arguments)}" for s, g in swaps.items()}
+                rollout = make_rollout(env, grader, policy, {}, swaps)
+                extra = {"arms": SWAP_ARMS, "fix": "swap"}
+            else:
+                cands, fixes = candidates_and_fixes(env, task, trace, a.candidates, a.horizon)
+                rollout, extra = make_rollout(env, grader, policy, fixes), {}
             t0 = time.perf_counter()
             try:
-                result = label_trace(trace, cands, len(trace.steps),
-                                     make_rollout(env, grader, policy, fixes), k=a.k,
-                                     forkable_steps=env.forkable_steps(trace), rule=a.label_rule)
+                result = label_trace(trace, cands, len(trace.steps), rollout, k=a.k,
+                                     forkable_steps=env.forkable_steps(trace), rule=a.label_rule, **extra)
             except Exception as e:
                 logger.exception(f"labelling failed: {task.id} seed {h.seed}")
                 result = {"error": repr(e)}
             row = {"task": task.id, "seed": h.seed, "candidates": cands, "fixes": fixes,
-                   "rule": a.label_rule,
+                   "rule": a.label_rule, "label_arm": a.label_arm,
                    "seconds": round(time.perf_counter() - t0, 1), **result}
             log("labels", row)
             print("label", task.id, h.seed, row.get("label"), row.get("reason"), row.get("error", ""),
