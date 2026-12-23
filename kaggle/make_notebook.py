@@ -44,7 +44,7 @@ def serve(model, gpu, port):
     if old: old.terminate(); old.wait()
     log = open(OUT / f"vllm_{port}.log", "w")
     cmd = ["python", "-m", "vllm.entrypoints.openai.api_server", "--model", model, "--port", str(port),
-           "--dtype", "half", "--max-model-len", "32768", "--gpu-memory-utilization", "0.95",
+           "--dtype", "half", "--max-model-len", "32768", "--kv-cache-memory", "5000000000",
            "--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--enable-prefix-caching"]
     SERVERS[port] = subprocess.Popen(cmd, env={**os.environ, "CUDA_VISIBLE_DEVICES": str(gpu)}, stdout=log, stderr=subprocess.STDOUT)
     import urllib.request

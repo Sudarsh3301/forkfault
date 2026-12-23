@@ -79,9 +79,14 @@ def rows(tag, name="baselines.jsonl"):
     return [json.loads(line) for line in p.read_text("utf8").splitlines()] if p.exists() else []
 
 
+import re as _re
+_m = _re.search(r'DOMAINS = \["(\w+)"', "".join(cells))
+DOMAIN = _m.group(1) if _m else "telecom"   # test the domain the notebook runs first
+
+
 def run(tag, *extra):
-    task = json.loads((repo / "data/eligible_tasks.json").read_text("utf8"))["telecom"][0]
-    log = sh([sys.executable, "-m", "replay.run.run", "--domain", "telecom", "--split", "train", "--tasks", task,
+    task = json.loads((repo / "data/eligible_tasks.json").read_text("utf8"))[DOMAIN][0]
+    log = sh([sys.executable, "-m", "replay.run.run", "--domain", DOMAIN, "--split", "train", "--tasks", task,
               "--max-steps", "20", "--model", "qwen3-preflight", "--extra", '{"extra_body": {"reasoning_effort": "none"}}',  # thinking off: minutes, not half an hour
               "--base-url", "http://127.0.0.1:11434/v1",
               "--api-key", "x", "--user-temperature", "0.7", "--plan-role", "user",
@@ -123,17 +128,17 @@ def calibration_flags():
     return f"{len(nulls)} null resumes, {len(locs)} localise rows, arms logged {arms}"
 
 
-def gpu_memory(t4_gib=15.0, other_gib=1.85):
-    """Each vLLM server must fit weights + one max-length request's KV cache on one T4.
+def gpu_memory(fill_gib=5.2):
+    """The fixed KV cache must hold one max-length request and fit on one T4.
 
-    other_gib = what vLLM 0.35 on a Kaggle T4 (15360 MiB) kept outside weights and KV cache
-    after warmup: 15.0 * 0.90 - 7.64 weights - 4.01 KV cache (calibration v1 log).
+    fill_gib: KV cache size that vLLM 0.35 reported would fill a Kaggle T4 next to a 4B fp16
+    model (calibration v1 log). Estimates from gpu_memory_utilization were wrong twice.
     """
     import re
     import urllib.request
     src = "".join(cells)
     max_len = int(re.search(r'"--max-model-len", "(\d+)"', src).group(1))
-    util = float(re.search(r'"--gpu-memory-utilization", "([\d.]+)"', src).group(1))
+    kv_set = int(re.search(r'"--kv-cache-memory", "(\d+)"', src).group(1)) / 2**30
     models = set(re.findall(r'"([\w.-]+/[\w.-]+)"', re.search(r"POLICIES = \[(.*?)\]", src, re.S).group(1)))
     models |= set(re.findall(r'USER_SIM = "([^"]+)"', src))
     out = []
@@ -141,11 +146,9 @@ def gpu_memory(t4_gib=15.0, other_gib=1.85):
         cfg = json.load(urllib.request.urlopen(f"https://huggingface.co/{m}/resolve/main/config.json", timeout=30))
         head = cfg.get("head_dim") or cfg["hidden_size"] // cfg["num_attention_heads"]
         kv = 2 * cfg["num_hidden_layers"] * cfg["num_key_value_heads"] * head * 2 * max_len / 2**30
-        files = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{m}?blobs=true", timeout=30))["siblings"]
-        weights = sum(f.get("size") or 0 for f in files if f["rfilename"].endswith(".safetensors")) / 2**30
-        free = t4_gib * util - weights - other_gib
-        assert kv <= free, f"{m}: {max_len}-token KV cache needs {kv:.2f} GiB, only {free:.2f} GiB free"
-        out.append(f"{m.split('/')[1]} KV {kv:.2f}/{free:.2f} GiB")
+        assert kv <= kv_set, f"{m}: {max_len}-token KV cache needs {kv:.2f} GiB, --kv-cache-memory is {kv_set:.2f}"
+        assert kv_set <= fill_gib - 0.3, f"--kv-cache-memory {kv_set:.2f} GiB leaves under 0.3 GiB spare on a T4"
+        out.append(f"{m.split('/')[1]} KV {kv:.2f} <= {kv_set:.2f} <= {fill_gib - 0.3:.2f} GiB")
     return "; ".join(out)
 
 

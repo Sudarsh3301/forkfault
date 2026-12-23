@@ -22,7 +22,7 @@ CELLS = [
 ("md", """# Calibration run: which domain and policy for claim 1, 2x T4, under 3 hours
 
 Needs: accelerator GPU T4 x2 and internet on; code from the private dataset `replay-qa` (or a `GH_TOKEN` secret).
-Stages: A smoke, B baselines (retail and telecom, 10 tasks x 2 runs), C null-resume check on the failures,
+Stages: A smoke, B baselines (all eligible retail train tasks x 2 runs), C null-resume check on the failures,
 optional second policy, summary. No labelling."""),
 base("UserSecretsClient"),
 base("git clone"),
@@ -30,11 +30,11 @@ base("VLLM_VERSION}"),
 base("def serve("),
 ("code", """import collections, statistics
 T0 = time.time()
-RUN_SECONDARY = True
+RUN_SECONDARY = False
 SECONDARY_DEADLINE_MIN = 90   # start the second policy only if the primary stages finished within this
-DOMAINS = ["retail", "telecom"]
+DOMAINS = ["retail"]
 ELIG = json.load(open(W / "replay-qa/data/eligible_tasks.json"))
-TASKS = {d: ELIG[d][:10] for d in DOMAINS}
+TASKS = {d: ELIG[d] for d in DOMAINS}   # all eligible retail train tasks
 for d in DOMAINS:
     print(d, len(ELIG[d]), "eligible; using", len(TASKS[d]))
 
@@ -65,9 +65,9 @@ def baselines(tag, domain, policy):
     print(tag, "runs", len(rs), "errors", len(errors), errors[:1])
     if len(errors) * 2 >= len(rs):   # run.py exits 0 even when single runs crash
         raise RuntimeError(f"stage {tag}: {len(errors)} of {len(rs)} runs errored; see {OUT}/{tag}.log")"""),
-("md", """## A. Smoke: one telecom task, one run
+("md", """## A. Smoke: one retail task, one run
 Stop rule: no assistant tool calls means a parser or template problem. Fix that first."""),
-("code", """run("A_smoke", "telecom", POLICIES[0], TASKS["telecom"][:1], 1)
+("code", """run("A_smoke", "retail", POLICIES[0], TASKS["retail"][:1], 1)
 r = rows("A_smoke")[0]
 if "error" in r:
     raise RuntimeError(f"smoke run errored: {r['error']}")
@@ -77,7 +77,7 @@ print("assistant tool calls:", agent_calls, "| messages:", len(r["trajectory"]))
 if agent_calls == 0:
     raise RuntimeError("the policy made no tool calls: check the vLLM tool parser and chat template before going on")
 elapsed("stage A")"""),
-("md", """## B. Baselines, primary policy: 10 tasks x 2 runs per domain"""),
+("md", """## B. Baselines, primary policy: all eligible retail tasks x 2 runs"""),
 ("code", """for d in DOMAINS:
     baselines(f"B_{d}", d, POLICIES[0])
     elapsed(f"stage B {d}")"""),
