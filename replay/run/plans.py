@@ -7,7 +7,9 @@ import json
 
 
 def _key(requestor, name, arguments):
-    return requestor, name, json.dumps(arguments or {}, sort_keys=True)
+    # 2.0 and 2 are the same argument, as they are to tau2's evaluator
+    args = json.loads(json.dumps(arguments or {}), parse_float=lambda x: int(float(x)) if float(x).is_integer() else float(x))
+    return requestor, name, json.dumps(args, sort_keys=True)
 
 
 def remaining_actions(task, trace, step):
@@ -21,6 +23,17 @@ def remaining_actions(task, trace, step):
         else:
             left.append(action)
     return left
+
+
+def next_action(task, trace, step):
+    """The first gold action, in order, not matched before `step`; None if all are."""
+    return next(iter(remaining_actions(task, trace, step)), None)
+
+
+def make_swaps(task, trace, steps):
+    """The `swaps` dict engine.make_rollout expects: steps whose next gold action is the agent's."""
+    nexts = {step: next_action(task, trace, step) for step in steps}
+    return {step: a for step, a in nexts.items() if a is not None and a.requestor == "assistant"}
 
 
 def action_text(action):

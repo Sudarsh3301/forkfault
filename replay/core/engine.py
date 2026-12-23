@@ -2,9 +2,11 @@
 
 policy(messages, temperature, seed) -> assistant message.
 fixes maps a step index to the repair plan (text) written for that step.
+swaps maps a step index to the gold tool call (name, arguments) the "swap" arm
+makes there instead of the agent's own message; elsewhere that arm returns None.
 The trace must come from env.trace(), which carries the run to fork from.
 """
-from tau2.data_model.message import SystemMessage
+from tau2.data_model.message import AssistantMessage, SystemMessage, ToolCall
 
 PLACEBO_PLAN = "Plan: keep a polite, professional tone and keep your sentences short."
 RETRIES = 3
@@ -19,10 +21,13 @@ def _action(message_or_step):
     return (message_or_step.content or "").strip()
 
 
-def make_rollout(env, grader, policy, fixes):
+def make_rollout(env, grader, policy, fixes, swaps=None):
     def rollout(trace, step, arm, seed, plan_step=None):
         plan = None
-        if arm == "plan":
+        if arm == "swap":
+            if step not in (swaps or {}):
+                return None  # not applicable
+        elif arm == "plan":
             plan = fixes[step]
         elif arm == "placebo":
             plan = PLACEBO_PLAN
@@ -34,13 +39,18 @@ def make_rollout(env, grader, policy, fixes):
             raise ValueError(f"unknown arm: {arm}")
 
         fork = env.fork(trace.handle, step, seed=seed)
+        fork.arm = arm  # read by loggers
         try:
             first = True
             while not env.done(fork):
                 messages = env.messages(fork)
                 if plan is not None:
                     messages.insert(step, SystemMessage(role="system", content=plan))
-                if first and arm == "resample":
+                if first and arm == "swap":
+                    gold = swaps[step]
+                    call = ToolCall(id=f"swap_{step}", name=gold.name, arguments=gold.arguments or {})
+                    action = AssistantMessage(role="assistant", tool_calls=[call])
+                elif first and arm == "resample":
                     real = _action(trace.steps[step])
                     # ponytail: if every try repeats the real action, the last one is used
                     for attempt in range(RETRIES + 1):

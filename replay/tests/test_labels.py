@@ -55,6 +55,11 @@ class LabelTests(unittest.TestCase):
         r = run(world(fixable={2, 4}))
         self.assertEqual((r["label"], r["rescuing"]), (2, [2, 4]))
 
+    def test_latest_rule(self):
+        r = label_trace("trace", [1, 2, 3, 4], 12, world(fixable={1, 2, 4}),
+                        forkable_steps=range(1, 12), rule="latest")
+        self.assertEqual((r["label"], r["rescuing"]), (4, [2, 4]))
+
     def test_placebo_as_good_as_plan(self):
         r = run(world(fixable={3}, placebo=lambda t, seed: t == 3))
         self.assertEqual((r["label"], r["reason"]), (None, "placebo_matches_plan"))

@@ -51,6 +51,29 @@ class RunTest(unittest.TestCase):
         self.assertGreater(label["rollouts"], 0)
         self.assertEqual(len(rows["rollouts"]), 2 + label["rollouts"])
 
+    def test_localise_and_null_check_from_saved_baselines(self):
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(run, "make_policy", lambda *a, **k: policy), \
+                mock.patch.object(run, "make_user_factory", lambda *a, **k: User):
+            read = lambda d, name: [json.loads(x) for x in (Path(d) / f"{name}.jsonl").read_text().splitlines()]
+            flags = ["--num-tasks", "1", "--localise", "--null-check", "-k", "2"]
+            run.main([*flags, "--out", out])
+            again = str(Path(out) / "again")
+            run.main([*flags, "--out", again, "--from-baselines", str(Path(out) / "baselines.jsonl")])
+            for d in (out, again):
+                null, loc = read(d, "nullcheck"), read(d, "localise")
+                self.assertEqual([r["passed"] for r in null], [False, False])
+                self.assertTrue(all(r["step"] > 0 for r in null))
+                self.assertNotIn("error", loc[-1])
+                self.assertEqual(loc[-1]["position"], "null")
+                t = loc[-1]["t"]
+                by_position = {r["position"]: r for r in loc[:-1]}
+                self.assertEqual(by_position[0]["step"], t)
+                self.assertLess(by_position[-3]["step"], t)
+                self.assertGreater(by_position[3]["step"], t)
+                self.assertEqual({r["fix"] for r in loc}, {loc[0]["fix"]})
+                self.assertEqual(len(read(d, "rollouts")), len(null) + 2 * len(loc))
+
 
 if __name__ == "__main__":
     unittest.main()

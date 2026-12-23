@@ -3,10 +3,13 @@
     local/tau2-env/Scripts/python -m replay.run.run --model qwen2.5:1.5b --num-tasks 2
     ... --fork-arms null,plan     replay one step of the first failure (or first run) once per arm
     ... --label                   label_trace on every failed run
+    ... --localise                the fix at one step and about 3 steps either side, every failed run
+    ... --null-check              resume failed runs unchanged, to measure how often the outcome flips
 
 Endpoint: --base-url/--model/--api-key or REPLAY_BASE_URL/_MODEL/_API_KEY; the user
 simulator takes --user-* or REPLAY_USER_*, falling back to the policy's.
-Writes baselines.jsonl, rollouts.jsonl and labels.jsonl (appended) under --out.
+Writes baselines.jsonl, rollouts.jsonl, labels.jsonl, localise.jsonl and
+nullcheck.jsonl (appended) under --out.
 """
 import argparse
 import json
@@ -23,7 +26,7 @@ from replay.adapters.tau2_env import Tau2Env, Tau2Grader
 from replay.core.engine import make_rollout
 from replay.labels.label import label_trace
 from replay.run.llm import make_policy, make_user_factory
-from replay.run.plans import make_fixes
+from replay.run.plans import make_fixes, make_swaps, next_action
 
 
 BUDGET_MARGIN = 10
@@ -70,7 +73,8 @@ class LoggedEnv(Tau2Env):
         if h.orch is not None and hasattr(h, "start"):
             new = h.orch.trajectory[h.start:]
             self.log("rollouts", {
-                "task": h.task.id, "seed": h.seed, "step": h.start, **getattr(h, "info", {}),
+                "task": h.task.id, "seed": h.seed, "step": h.start, "arm": getattr(h, "arm", None),
+                **getattr(h, "info", {}),
                 "seconds": round(time.perf_counter() - h.started, 1), **tokens(new),
                 "trajectory": dump(new)})
         super().close(h)
@@ -115,6 +119,54 @@ def candidates_and_fixes(env, task, trace, n, horizon):
     return sorted(s for s in fixes if s <= env.max_steps - BUDGET_MARGIN)[-n:], fixes
 
 
+def usable_steps(env, trace):
+    return [s for s in env.forkable_steps(trace) if s <= env.max_steps - BUDGET_MARGIN]
+
+
+def localise(env, grader, policy, log, run, n_candidates, k):
+    """The fix written for step t, tried at t and at the forkable steps nearest t-3 and t+3.
+
+    The fix stays the one for t at every position; only the position changes.
+    """
+    task, h, _ = run
+    trace = env.trace(h)
+    cands, fixes = candidates_and_fixes(env, task, trace, n_candidates, 1)
+    if not cands:
+        print("localise", task.id, h.seed, "no forkable step with a plan", flush=True)
+        return
+    t = cands[0]
+    positions = {0: t}
+    for offset in (-3, 3):
+        target = t + offset
+        if 0 <= target < len(trace.steps):
+            s = min(usable_steps(env, trace), key=lambda s: (abs(s - target), -abs(s - t)))
+            if (s - t) * offset > 0:
+                positions[offset] = s
+    gold = next_action(task, trace, t)
+    arm = "swap" if gold.requestor == "assistant" else "plan"
+    rollout = make_rollout(env, grader, policy, {p: fixes[t] for p in positions.values()},
+                           swaps={p: gold for p in positions.values()})
+    for position, step, this_arm in [*((o, s, arm) for o, s in sorted(positions.items())), ("null", t, "null")]:
+        passed = sum(rollout(trace, step, this_arm, seed) for seed in range(1, k + 1))
+        row = {"task": task.id, "seed": h.seed, "t": t, "position": position, "step": step,
+               "arm": this_arm, "fix": fixes[t], "passed": passed, "k": k}
+        log("localise", row)
+        print("localise", json.dumps(row), flush=True)
+
+
+def null_check(env, grader, policy, log, run):
+    """Resumes a run unchanged from about 1/3 and 2/3 of its trace, with a new seed."""
+    task, h, _ = run
+    trace = env.trace(h)
+    usable = usable_steps(env, trace)
+    rollout = make_rollout(env, grader, policy, {})
+    for step in sorted({min(usable, key=lambda s: abs(s - len(trace.steps) * i / 3)) for i in (1, 2)} if usable else ()):
+        row = {"task": task.id, "seed": h.seed, "resume_seed": h.seed + 1000, "step": step,
+               "passed": rollout(trace, step, "null", h.seed + 1000)}
+        log("nullcheck", row)
+        print("nullcheck", json.dumps(row), flush=True)
+
+
 def parse(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--domain", default="telecom")
@@ -135,7 +187,13 @@ def parse(argv=None):
     p.add_argument("--label", action="store_true")
     p.add_argument("--from-baselines", help="baselines.jsonl of an earlier session: fork and label those runs "
                                             "instead of generating new ones (--tasks filters it)")
-    p.add_argument("--fork-arms", help="comma list of null,plan,placebo,resample")
+    p.add_argument("--fork-arms", help="comma list of null,plan,placebo,resample,swap")
+    p.add_argument("--localise", action="store_true",
+                   help="on every failed run, try one step's fix at that step and about 3 steps either side")
+    p.add_argument("--null-check", action="store_true",
+                   help="resume every failed run unchanged from two steps, to measure outcome flips")
+    p.add_argument("--label-rule", choices=("earliest", "latest"), default="earliest",
+                   help="which confirmed step becomes the label")
     p.add_argument("--candidates", type=int, default=4)
     p.add_argument("--horizon", type=int, default=1, help="gold actions named per plan")
     p.add_argument("-k", type=int, default=4)
@@ -167,7 +225,7 @@ def main(argv=None):
         by_id = {t.id: t for t in registry.get_tasks_loader(a.domain)(None)}
         rows = [json.loads(l) for l in open(a.from_baselines, encoding="utf8")]
         runs = [(by_id[r["task"]], env.from_messages(by_id[r["task"]], r["trajectory"], r["seed"]), r["passed"])
-                for r in rows if wanted is None or r["task"] in wanted]
+                for r in rows if "trajectory" in r and (wanted is None or r["task"] in wanted)]
         print(f"{len(runs)} saved baselines from {a.from_baselines}, {sum(r[2] for r in runs)} passed", flush=True)
     else:
         with ThreadPoolExecutor(a.workers) as pool:
@@ -186,12 +244,29 @@ def main(argv=None):
             print("no forkable step with a plan")
         else:
             step = cands[-1]
-            rollout = make_rollout(env, grader, policy, fixes)
+            rollout = make_rollout(env, grader, policy, fixes, make_swaps(task, trace, [step]))
             print(f"fork at step {step} of {len(trace.steps)}: {fixes[step]}")
             for arm in a.fork_arms.split(","):
                 t0 = time.perf_counter()
                 passed = rollout(trace, step, arm, 0)
-                print(f"arm {arm}: passed={passed} {time.perf_counter() - t0:.0f}s", flush=True)
+                outcome = "not applicable" if passed is None else f"passed={passed}"
+                print(f"arm {arm}: {outcome} {time.perf_counter() - t0:.0f}s", flush=True)
+
+    def each_failure(name, work):
+        def safe(run):
+            try:
+                work(run)
+            except Exception as e:  # one broken run must not lose the others
+                logger.exception(f"{name} failed: {run[0].id} seed {run[1].seed}")
+                log(name, {"task": run[0].id, "seed": run[1].seed, "error": repr(e)})
+
+        with ThreadPoolExecutor(a.workers) as pool:
+            list(pool.map(safe, failures))
+
+    if a.null_check:
+        each_failure("nullcheck", lambda r: null_check(env, grader, policy, log, r))
+    if a.localise:
+        each_failure("localise", lambda r: localise(env, grader, policy, log, r, a.candidates, a.k))
 
     if a.label:
         def label(run):
@@ -202,11 +277,12 @@ def main(argv=None):
             try:
                 result = label_trace(trace, cands, len(trace.steps),
                                      make_rollout(env, grader, policy, fixes), k=a.k,
-                                     forkable_steps=env.forkable_steps(trace))
+                                     forkable_steps=env.forkable_steps(trace), rule=a.label_rule)
             except Exception as e:
                 logger.exception(f"labelling failed: {task.id} seed {h.seed}")
                 result = {"error": repr(e)}
             row = {"task": task.id, "seed": h.seed, "candidates": cands, "fixes": fixes,
+                   "rule": a.label_rule,
                    "seconds": round(time.perf_counter() - t0, 1), **result}
             log("labels", row)
             print("label", task.id, h.seed, row.get("label"), row.get("reason"), row.get("error", ""),

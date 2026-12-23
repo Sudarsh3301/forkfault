@@ -1,6 +1,6 @@
-﻿# Upload the committed code as a private Kaggle dataset and push the fidelity notebook as a kernel on 2x T4.
+# Upload the committed code as a private Kaggle dataset and push the fidelity notebook as a kernel on 2x T4.
 #   powershell -File kaggle\push.ps1            (first run creates the dataset; later runs add a version)
-param([string]$User = "danlesnar", [string]$Message = "update")
+param([string]$User = "danlesnar", [string]$Message = "update", [string]$Notebook = "fidelity")
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $Build = Join-Path $PSScriptRoot "build"
@@ -15,12 +15,12 @@ $exists = (kaggle datasets list --mine -s replay-qa 2>$null | Select-String "$Us
 if ($exists) { kaggle datasets version -p $Data -m $Message }
 else { kaggle datasets create -p $Data }
 
-Copy-Item (Join-Path $PSScriptRoot "fidelity.ipynb") $Kern -Force
-@{ id = "$User/replay-qa-fidelity"; title = "replay-qa-fidelity"; code_file = "fidelity.ipynb";
+Get-ChildItem $Kern -Filter *.ipynb | Remove-Item -Force; Copy-Item (Join-Path $PSScriptRoot "$Notebook.ipynb") $Kern -Force
+@{ id = "$User/replay-qa-$Notebook"; title = "replay-qa-$Notebook"; code_file = "$Notebook.ipynb";
    language = "python"; kernel_type = "notebook"; is_private = $true; enable_gpu = $true;
    enable_internet = $true; dataset_sources = @("$User/replay-qa"); competition_sources = @();
    kernel_sources = @() } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Kern "kernel-metadata.json") -Encoding ascii
 kaggle kernels push -p $Kern --accelerator NvidiaTeslaT4
-Write-Host "status: kaggle kernels status $User/replay-qa-fidelity"
-Write-Host "output: kaggle kernels output $User/replay-qa-fidelity -p out\kaggle"
+Write-Host "status: kaggle kernels status $User/replay-qa-$Notebook"
+Write-Host "output: kaggle kernels output $User/replay-qa-$Notebook -p out\kaggle"
 

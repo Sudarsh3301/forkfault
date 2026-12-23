@@ -32,7 +32,11 @@ NO_WRONG_STEP = "no forkable step at least 3 away from the plan step and outside
 
 
 def label_trace(trace, candidates, n_steps, rollout: Rollout,
-                delta=0.5, max_null=0.25, k=4, n_confirm=2, forkable_steps=None):
+                delta=0.5, max_null=0.25, k=4, n_confirm=2, forkable_steps=None, rule="earliest"):
+    """rule picks the label among the confirmed steps: "earliest" or "latest"."""
+    if rule not in ("earliest", "latest"):
+        raise ValueError(f"unknown label rule: {rule}")
+    sign = 1 if rule == "earliest" else -1  # also breaks screening ties toward the wanted end
     used = 0
     if forkable_steps is None:
         steps = getattr(trace, "steps", None)
@@ -63,7 +67,7 @@ def label_trace(trace, candidates, n_steps, rollout: Rollout,
 
     screen = {t: rates(t, [0]) for t in candidates}
     best = sorted(candidates, 
-                  key=lambda t: (-margin(screen[t]), -screen[t]["p_plan"], t))[:n_confirm]
+                  key=lambda t: (-margin(screen[t]), -screen[t]["p_plan"], sign * t))[:n_confirm]
     # fresh seeds: the screening sample that selected a step is not counted again
     soft = {t: {**rates(t, range(1, k + 1)), "n_samples": k, "wrong_step": wrong[t],
                 "wrong_skipped": None if wrong[t] is not None else NO_WRONG_STEP}
@@ -80,6 +84,6 @@ def label_trace(trace, candidates, n_steps, rollout: Rollout,
             reason = "placebo_matches_plan"
         else:
             reason = "no_fixable_step"
-    return {"label": rescuing[0] if rescuing else None, "reason": reason,
+    return {"label": rescuing[0 if sign == 1 else -1] if rescuing else None, "reason": reason,
             "rescuing": rescuing, "soft": soft, "rollouts": used,
             "wrong_skipped": {t: NO_WRONG_STEP for t in sorted(candidates) if wrong[t] is None}}

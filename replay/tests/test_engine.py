@@ -3,11 +3,12 @@
     local/tau2-env/Scripts/python -m unittest replay.tests.test_engine -v
 """
 import unittest
+from types import SimpleNamespace as NS
 
 from replay.adapters.tau2_env import Tau2Env, Tau2Grader
 from replay.core.engine import make_rollout
 from replay.labels.label import label_trace
-from replay.tests.test_tau2_env import ScriptedUser, original_run, policy
+from replay.tests.test_tau2_env import GOOD, ScriptedUser, original_run, policy
 
 FIXES = {2: "FIX: write the address the user gave.", 4: "Tell the user it is done."}
 
@@ -41,6 +42,14 @@ class EngineTest(unittest.TestCase):
         for bad in (1, 2):  # a user step; the plan step itself
             with self.assertRaises(AssertionError):
                 self.rollout(self.trace, bad, "wrong_step", 0, plan_step=2)
+        self.assertTrue(all(f.orch is None for f in self.forks), "forks not closed")
+
+    def test_swap_arm(self):
+        gold = NS(name="modify_pending_order_address", arguments=GOOD)
+        rollout = make_rollout(self.env, Tau2Grader(), policy, {}, swaps={2: gold})
+        self.assertTrue(rollout(self.trace, 2, "swap", 0))
+        self.assertIsNone(rollout(self.trace, 4, "swap", 0))
+        self.assertEqual(self.forked_at, [2], "no fork when not applicable")
         self.assertTrue(all(f.orch is None for f in self.forks), "forks not closed")
 
     def test_label_trace_end_to_end(self):
