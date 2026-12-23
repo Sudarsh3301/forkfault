@@ -26,13 +26,13 @@ VLLM_VERSION = ""   # pin here if the latest vLLM does not start on T4 (Turing, 
 ("code", """%%bash
 set -e
 cd /kaggle/working
-rm -rf replay-qa tau2-bench
+rm -rf replay-qa /tmp/tau2-bench
 TGZ=$(find /kaggle/input -name 'replay-qa.tgz' 2>/dev/null | head -1)
 if [ -n "$TGZ" ]; then mkdir replay-qa && tar xzf "$TGZ" -C replay-qa && echo "code from $TGZ"
 else git clone -q https://x-access-token:${GH_TOKEN}@github.com/Sudarsh3301/replay-qa.git && echo "code from GitHub"; fi
-git clone -q https://github.com/sierra-research/tau2-bench.git
-cd tau2-bench && git checkout -q fc0055dc4e0a316c3f83133267fbd6faaa770992
-git apply ../replay-qa/patches/tau2-resume-step-count.patch
+git clone -q https://github.com/sierra-research/tau2-bench.git /tmp/tau2-bench
+cd /tmp/tau2-bench && git checkout -q fc0055dc4e0a316c3f83133267fbd6faaa770992
+git apply /kaggle/working/replay-qa/patches/tau2-resume-step-count.patch
 pip install -q -e .
 nvidia-smi --query-gpu=name,memory.total --format=csv"""),
 ("code", """spec = f"vllm=={VLLM_VERSION}" if VLLM_VERSION else "vllm"
@@ -116,4 +116,5 @@ nb = {"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "p
                  **({} if k == "md" else {"outputs": [], "execution_count": None})} for k, src in CELLS]}
 Path(__file__).with_name("fidelity.ipynb").write_text(json.dumps(nb, indent=1))
 print("cells", len(CELLS))
+
 
