@@ -123,7 +123,34 @@ def calibration_flags():
     return f"{len(nulls)} null resumes, {len(locs)} localise rows, arms logged {arms}"
 
 
+def gpu_memory(t4_gib=15.0, other_gib=1.85):
+    """Each vLLM server must fit weights + one max-length request's KV cache on one T4.
+
+    other_gib = what vLLM 0.35 on a Kaggle T4 (15360 MiB) kept outside weights and KV cache
+    after warmup: 15.0 * 0.90 - 7.64 weights - 4.01 KV cache (calibration v1 log).
+    """
+    import re
+    import urllib.request
+    src = "".join(cells)
+    max_len = int(re.search(r'"--max-model-len", "(\d+)"', src).group(1))
+    util = float(re.search(r'"--gpu-memory-utilization", "([\d.]+)"', src).group(1))
+    models = set(re.findall(r'"([\w.-]+/[\w.-]+)"', re.search(r"POLICIES = \[(.*?)\]", src, re.S).group(1)))
+    models |= set(re.findall(r'USER_SIM = "([^"]+)"', src))
+    out = []
+    for m in sorted(models):
+        cfg = json.load(urllib.request.urlopen(f"https://huggingface.co/{m}/resolve/main/config.json", timeout=30))
+        head = cfg.get("head_dim") or cfg["hidden_size"] // cfg["num_attention_heads"]
+        kv = 2 * cfg["num_hidden_layers"] * cfg["num_key_value_heads"] * head * 2 * max_len / 2**30
+        files = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{m}?blobs=true", timeout=30))["siblings"]
+        weights = sum(f.get("size") or 0 for f in files if f["rfilename"].endswith(".safetensors")) / 2**30
+        free = t4_gib * util - weights - other_gib
+        assert kv <= free, f"{m}: {max_len}-token KV cache needs {kv:.2f} GiB, only {free:.2f} GiB free"
+        out.append(f"{m.split('/')[1]} KV {kv:.2f}/{free:.2f} GiB")
+    return "; ".join(out)
+
+
 check("archive: LF only, patches apply", archive)
+check("gpu memory: weights + KV cache fit a T4", gpu_memory)
 check("notebook: cells compile, flags exist", notebook)
 check("ollama: 16k-context model", model)
 check("stage A: 1 run", lambda: baselines("A", 1))
