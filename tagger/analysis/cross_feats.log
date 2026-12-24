@@ -1,0 +1,9 @@
+skip ('claude-3-7-sonnet-20250219', 'telecom:[service_issue]break_apn_settings|contract_end_suspension|lock_sim_card_pin|unseat_sim_card[PERSONA:Hard]', 0) OutOfMemoryError('CUDA out of memory. Tried to allocate 44.00 MiB. GPU 0 has a total capacity of 6.00 GiB of which 2.33 GiB is free. 2.70 GiB allowed;
+100 61s
+200 106s
+300 148s
+400 220s
+500 327s
+600 372s
+700 416s
+done 733 skipped 1 432s

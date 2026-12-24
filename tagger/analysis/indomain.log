@@ -1,0 +1,90 @@
+
+## airline in-domain: all n=352   top1  +-1  top3  MRR
+last ok write           0.676 0.790 0.969 0.822
+LR cheap+args           0.821 0.875 0.972 0.900
+GBT cheap+args          0.804 0.866 0.977 0.888
+LR LM+cheap (tagger)    0.736 0.812 0.960 0.852
+LR LM+cheap+args        0.767 0.827 0.963 0.868
+pairwise LM+cheap+args  0.759 0.827 0.972 0.862
+first write             0.787 0.852 0.966 0.877
+last step               0.241 0.554 0.753 0.508
+
+## airline in-domain: wrong_write n=267   top1  +-1  top3  MRR
+last ok write           0.670 0.787 0.978 0.822
+LR cheap+args           0.843 0.888 0.978 0.913
+GBT cheap+args          0.820 0.876 0.978 0.896
+LR LM+cheap (tagger)    0.775 0.828 0.978 0.878
+LR LM+cheap+args        0.813 0.850 0.974 0.897
+pairwise LM+cheap+args  0.801 0.850 0.981 0.888
+first write             0.816 0.876 0.974 0.895
+last step               0.000 0.412 0.674 0.352
+
+## airline in-domain: wrong_write 2+ ok writes n=108   top1  +-1  top3  MRR
+last ok write           0.213 0.500 0.944 0.576
+LR cheap+args           0.639 0.750 0.972 0.808
+GBT cheap+args          0.583 0.722 0.944 0.762
+LR LM+cheap (tagger)    0.528 0.648 0.944 0.741
+LR LM+cheap+args        0.602 0.694 0.935 0.778
+pairwise LM+cheap+args  0.593 0.704 0.963 0.769
+first write             0.611 0.750 0.935 0.775
+last step               0.000 0.130 0.398 0.256
+
+## airline in-domain: omission n=85   top1  +-1  top3  MRR
+last ok write           0.694 0.800 0.941 0.821
+LR cheap+args           0.753 0.835 0.953 0.858
+GBT cheap+args          0.753 0.835 0.976 0.864
+LR LM+cheap (tagger)    0.612 0.765 0.906 0.770
+LR LM+cheap+args        0.624 0.753 0.929 0.779
+pairwise LM+cheap+args  0.624 0.753 0.941 0.781
+first write             0.694 0.776 0.941 0.821
+last step               1.000 1.000 1.000 1.000
+CI LR cheap+args - first write, all +0.034 [-0.013,+0.081]
+CI GBT cheap+args - first write, all +0.017 [-0.038,+0.073]
+CI LR LM+cheap (tagger) - first write, all -0.051 [-0.093,-0.010]
+CI LR LM+cheap+args - first write, all -0.020 [-0.059,+0.021]
+CI pairwise LM+cheap+args - first write, all -0.028 [-0.072,+0.016]
+
+## telecom in-domain: all n=733   top1  +-1  top3  MRR
+last ok write           0.629 0.643 0.988 0.806
+LR cheap+args           0.900 0.902 0.981 0.942
+GBT cheap+args          0.932 0.933 1.000 0.965
+LR LM+cheap (tagger)    0.918 0.925 0.996 0.955
+LR LM+cheap+args        0.929 0.935 0.997 0.962
+pairwise LM+cheap+args  0.936 0.943 1.000 0.967
+first write             0.698 0.703 0.997 0.846
+last step               0.628 0.628 0.643 0.668
+
+## telecom in-domain: wrong_write n=273   top1  +-1  top3  MRR
+last ok write           0.630 0.667 0.974 0.798
+LR cheap+args           0.828 0.832 0.949 0.893
+GBT cheap+args          0.872 0.875 1.000 0.933
+LR LM+cheap (tagger)    0.813 0.828 0.989 0.897
+LR LM+cheap+args        0.842 0.853 0.993 0.915
+pairwise LM+cheap+args  0.883 0.897 1.000 0.940
+first write             0.817 0.828 1.000 0.904
+last step               0.000 0.000 0.040 0.109
+
+## telecom in-domain: wrong_write 2+ ok writes n=133   top1  +-1  top3  MRR
+last ok write           0.241 0.316 0.947 0.585
+LR cheap+args           0.812 0.820 0.970 0.893
+GBT cheap+args          0.835 0.842 1.000 0.912
+LR LM+cheap (tagger)    0.820 0.850 0.977 0.895
+LR LM+cheap+args        0.850 0.872 0.985 0.911
+pairwise LM+cheap+args  0.865 0.895 1.000 0.929
+first write             0.677 0.684 1.000 0.830
+last step               0.000 0.000 0.015 0.096
+
+## telecom in-domain: omission n=460   top1  +-1  top3  MRR
+last ok write           0.628 0.628 0.996 0.811
+LR cheap+args           0.943 0.943 1.000 0.971
+GBT cheap+args          0.967 0.967 1.000 0.983
+LR LM+cheap (tagger)    0.980 0.983 1.000 0.990
+LR LM+cheap+args        0.980 0.983 1.000 0.990
+pairwise LM+cheap+args  0.967 0.970 1.000 0.984
+first write             0.628 0.628 0.996 0.811
+last step               1.000 1.000 1.000 1.000
+CI LR cheap+args - first write, all +0.202 [+0.140,+0.262]
+CI GBT cheap+args - first write, all +0.233 [+0.167,+0.299]
+CI LR LM+cheap (tagger) - first write, all +0.220 [+0.155,+0.285]
+CI LR LM+cheap+args - first write, all +0.231 [+0.166,+0.294]
+CI pairwise LM+cheap+args - first write, all +0.237 [+0.175,+0.301]

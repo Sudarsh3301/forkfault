@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540" viewBox="0 0 1200 540" role="img" aria-labelledby="title desc">
+  <title id="title">ForkFault results</title>
+  <desc id="desc">Top-1 accuracy at finding the faulty step on 445 failed tau2 retail runs: ForkFault 76%, frozen 0.6B LM tagger 74%, last-write rule 70%, Qwen3-4B judge 13%. Replay proof: swapping the correct write at the flagged step rescued 4 of 4 runs; a plain resume rescued 0 of 4.</desc>
+  <rect width="1200" height="540" rx="26" fill="#0E1116"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+    <text x="64" y="80" fill="#8B929C" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="2">FINDS THE FAULTY STEP FIRST TRY</text>
+    <text x="64" y="116" fill="#ECE8DF" font-size="22">445 failed runs · tasks held out from training</text>
+    <!-- bars: max width 400 = 100% -->
+    <g font-size="22">
+      <text x="64" y="176" fill="#ECE8DF" font-weight="700">ForkFault · CPU</text>
+      <rect x="64" y="190" width="400" height="30" rx="6" fill="#1A1F26"/>
+      <rect x="64" y="190" width="306" height="30" rx="6" fill="#FF5D4F"/>
+      <text x="384" y="213" fill="#ECE8DF" font-weight="800">76%</text>
+
+      <text x="64" y="262" fill="#ECE8DF">Frozen 0.6B LM tagger · GPU</text>
+      <rect x="64" y="276" width="400" height="30" rx="6" fill="#1A1F26"/>
+      <rect x="64" y="276" width="297" height="30" rx="6" fill="#8B929C"/>
+      <text x="375" y="299" fill="#ECE8DF">74%</text>
+
+      <text x="64" y="348" fill="#ECE8DF">Last successful write (rule)</text>
+      <rect x="64" y="362" width="400" height="30" rx="6" fill="#1A1F26"/>
+      <rect x="64" y="362" width="279" height="30" rx="6" fill="#5A616B"/>
+      <text x="357" y="385" fill="#ECE8DF">70%</text>
+
+      <text x="64" y="434" fill="#ECE8DF">Qwen3-4B judge, full transcript</text>
+      <rect x="64" y="448" width="400" height="30" rx="6" fill="#1A1F26"/>
+      <rect x="64" y="448" width="53" height="30" rx="6" fill="#3A4049"/>
+      <text x="131" y="471" fill="#ECE8DF">13%</text>
+    </g>
+    <line x1="600" y1="64" x2="600" y2="476" stroke="#2B313A" stroke-width="2"/>
+    <!-- replay proof -->
+    <text x="660" y="80" fill="#8B929C" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="2">PROVED BY REPLAY</text>
+    <text x="660" y="116" fill="#ECE8DF" font-size="22">fork at the flagged step and re-run the agent</text>
+    <text x="660" y="236" fill="#4FD18B" font-size="96" font-weight="800">4/4</text>
+    <text x="860" y="196" fill="#ECE8DF" font-size="22" font-weight="700">pass</text>
+    <text x="860" y="228" fill="#8B929C" font-size="20">correct write swapped in</text>
+    <text x="660" y="376" fill="#FF5D4F" font-size="96" font-weight="800">0/4</text>
+    <text x="860" y="336" fill="#ECE8DF" font-size="22" font-weight="700">pass</text>
+    <text x="860" y="368" fill="#8B929C" font-size="20">plain resume, same step</text>
+    <text x="660" y="440" fill="#8B929C" font-size="20">controls: plain resume flips 0/16 failures;</text>
+    <text x="660" y="468" fill="#8B929C" font-size="20">resumed passing runs pass 8/8</text>
+  </g>
+</svg>
