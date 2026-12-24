@@ -4,6 +4,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 AN = os.path.dirname(HERE)
 sys.path.insert(0, AN)
 sys.path.insert(0, os.path.dirname(AN))
+from tau2_paths import results_dir
 
 
 def extra(name, runs, ranks):
@@ -74,7 +75,7 @@ def noise():
              "telecom": {"suspend_line", "resume_line", "send_payment_request", "enable_roaming", "disable_roaming", "refuel_data"}}[dom]
         old, L.WRITES = L.WRITES, W
         c = collections.Counter()
-        for f in glob.glob(rf"D:\repo\trace-analysis\local\tau2-bench\data\tau2\results\final\*_{dom}_*.json"):
+        for f in glob.glob(os.path.join(results_dir(), f"*_{dom}_*.json")):
             if "no-user" in f or "_op_" in f:
                 continue
             for s in json.load(open(f, encoding="utf-8"))["simulations"]:

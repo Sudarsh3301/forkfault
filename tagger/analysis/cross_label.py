@@ -1,7 +1,8 @@
-﻿"""Write-diff labels for airline/telecom shipped runs (same label() as retail). tau2 env, PYTHONPATH=replay-qa;tagger."""
+﻿"""Write-diff labels for airline/telecom shipped runs (same label() as retail). tau2 env, PYTHONPATH=<repo>;<repo>/tagger."""
 import collections, glob, json, os
 import labels as L
 from replay.run.plans import _key
+from tau2_paths import results_dir
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AGENT_WRITES = {
@@ -14,7 +15,7 @@ with open(os.path.join(HERE, "cross_runs.jsonl"), "w", encoding="utf-8") as out:
     for dom, writes in AGENT_WRITES.items():
         L.WRITES = writes
         stats = collections.Counter()
-        for f in sorted(glob.glob(rf"D:\repo\trace-analysis\local\tau2-bench\data\tau2\results\final\*_{dom}_*.json")):
+        for f in sorted(glob.glob(os.path.join(results_dir(), f"*_{dom}_*.json"))):
             if "no-user" in f or "_op_" in f: continue   # default agent setting only (also keeps run keys unique)
             model = os.path.basename(f).split(f"_{dom}")[0]
             for s in json.load(open(f, encoding="utf-8"))["simulations"]:

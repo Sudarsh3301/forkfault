@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TAG = os.path.dirname(HERE)
 sys.path.insert(0, TAG)
 import baselines as B
+from tau2_paths import results_dir
 from train import cheap, load, metrics, C_LM
 
 WRITES = {"cancel_pending_order", "exchange_delivered_order_items", "modify_pending_order_address",
@@ -151,7 +152,7 @@ def main_retail():
 
     # failure types, from recorded gold actions
     gold = {}
-    for f in glob.glob(r"D:\repo\trace-analysis\local\tau2-bench\data\tau2\results\final\*retail*.json"):
+    for f in glob.glob(os.path.join(results_dir(), "*retail*.json")):
         mo = os.path.basename(f).split("_retail")[0]
         for s in json.load(open(f, encoding="utf-8"))["simulations"]:
             gold[(mo, str(s["task_id"]), s["trial"])] = [a["action"] for a in (s["reward_info"] or {}).get("action_checks") or []
@@ -184,7 +185,7 @@ def run_detection():
     """Can a run be told failed vs passed? All shipped retail runs, leave-task-out."""
     rows = []
     sys.path.insert(0, TAG)
-    for f in sorted(glob.glob(r"D:\repo\trace-analysis\local\tau2-bench\data\tau2\results\final\*retail*.json")):
+    for f in sorted(glob.glob(os.path.join(results_dir(), "*retail*.json"))):
         for s in json.load(open(f, encoding="utf-8"))["simulations"]:
             if not s.get("reward_info"):
                 continue

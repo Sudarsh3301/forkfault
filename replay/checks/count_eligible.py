@@ -6,6 +6,7 @@
 import ast
 import importlib
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -19,7 +20,8 @@ LEAKED = {
     "retail": "0 14 22 29 31 34 40 48 49 52 63 71 77 85 94 102 106".split(),
     "airline": "2 3 5 6 8 11 12 13 15 20 22 23 25 26 29 31 35".split(),
 }
-APB = Path(r"D:\repo\agent-failure-monitor\local\data\AgentProcessBench\tau2\test.jsonl")
+APB = Path(os.environ.get("AGENTPROCESSBENCH_TAU2")  # default: sibling checkout of agent-failure-monitor
+           or Path(__file__).parents[3] / "agent-failure-monitor/local/data/AgentProcessBench/tau2/test.jsonl")
 
 
 def signature(ticket, actions, assertions):
@@ -28,6 +30,8 @@ def signature(ticket, actions, assertions):
 
 def telecom_leaked(tasks):
     """Map AgentProcessBench telecom queries to task ids by ticket text, gold actions and env assertions."""
+    if not APB.is_file():
+        raise SystemExit(f"{APB} not found: set AGENTPROCESSBENCH_TAU2 to AgentProcessBench/tau2/test.jsonl")
     queries = {}
     for line in APB.open(encoding="utf-8"):
         row = json.loads(line)

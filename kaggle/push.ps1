@@ -1,7 +1,8 @@
 # Upload the committed code as a private Kaggle dataset and push the fidelity notebook as a kernel on 2x T4.
 #   powershell -File kaggle\push.ps1            (first run creates the dataset; later runs add a version)
-param([string]$User = "danlesnar", [string]$Message = "update", [string]$Notebook = "fidelity")
+param([string]$User = $env:KAGGLE_USERNAME, [string]$Message = "update", [string]$Notebook = "fidelity")
 $ErrorActionPreference = "Stop"
+if (-not $User) { throw "Set KAGGLE_USERNAME or pass -User <kaggle username>." }
 $Root = Split-Path -Parent $PSScriptRoot
 $Build = Join-Path $PSScriptRoot "build"
 $Data = Join-Path $Build "dataset"; $Kern = Join-Path $Build "kernel"

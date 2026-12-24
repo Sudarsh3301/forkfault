@@ -1,10 +1,11 @@
 """Write-diff labels for failed retail runs. Gold actions are used here only, never as tagger input.
 
 Step = 0-based rank among assistant messages. Also writes cache/runs.jsonl for features.py.
-Run with the tau2 env and PYTHONPATH=D:\\repo\\replay-qa.
+Run with the tau2 env and PYTHONPATH set to the repo root. TAU2_RESULTS_DIR: see tau2_paths.py.
 """
 import collections, glob, json, os
 from replay.run.plans import _key
+from tau2_paths import results_dir
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WRITES = {"cancel_pending_order", "exchange_delivered_order_items", "modify_pending_order_address",
@@ -60,7 +61,7 @@ def main():
     for l in open(os.path.join(HERE, "..", "data", "v4_retail_baselines.jsonl"), encoding="utf-8"):
         r = json.loads(l)
         runs.append(("v4", str(r["task"]), r["seed"], r["passed"], r["trajectory"], None))
-    for f in sorted(glob.glob(r"D:\repo\trace-analysis\local\tau2-bench\data\tau2\results\final\*retail*.json")):
+    for f in sorted(glob.glob(os.path.join(results_dir(), "*retail*.json"))):
         model = os.path.basename(f).split("_retail")[0]
         for s in json.load(open(f, encoding="utf-8"))["simulations"]:
             info = s.get("reward_info")
