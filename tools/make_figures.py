@@ -17,7 +17,7 @@ def frame(w, h, title, desc, body, t):
             f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="24" fill="{t["bg"]}" stroke="{t["edge"]}" stroke-width="2"/>'
             f'<g font-family="{SANS}">{body}</g></svg>\n')
 
-def hero(t):
+def base_hero(t):
     b = f'''<text x="64" y="88" fill="{t['mute']}" font-family="{MONO}" font-size="20" letter-spacing="2">AI AGENT QA</text>
 <text x="60" y="172" fill="{t['fg']}" font-size="84" font-weight="800" letter-spacing="-2">Fork<tspan fill="{t['accent']}">Fault</tspan></text>
 <text x="64" y="228" fill="{t['fg']}" font-size="30" font-weight="700">Finds the step that broke a failed AI agent run,</text>
@@ -39,40 +39,6 @@ def hero(t):
 </g>'''
     return frame(1200, 420, "ForkFault", "ForkFault finds the step that broke a failed AI agent run, first try in 3 of 4 runs. Fixing that step and replaying made the run pass in 4 of 4 tested runs.", b, t)
 
-def scoreboard(t):
-    W = 600; x0 = 340
-    def row(y, label, sub, pct, txt, color, bold):
-        w = W * pct
-        return (f'<text x="64" y="{y+30}" fill="{t["fg"]}" font-size="24" font-weight="{700 if bold else 400}">{label}</text>'
-                f'<text x="64" y="{y+58}" fill="{t["mute"]}" font-size="20">{sub}</text>'
-                f'<rect x="{x0}" y="{y+8}" width="{W}" height="44" rx="8" fill="{t["track"]}"/>'
-                f'<rect x="{x0}" y="{y+8}" width="{w:.0f}" height="44" rx="8" fill="{color}"/>'
-                f'<text x="{x0 + w + 14:.0f}" y="{y+40}" fill="{t["fg"]}" font-size="26" font-weight="{800 if bold else 500}">{txt}</text>')
-    b = (f'<text x="64" y="74" fill="{t["mute"]}" font-family="{MONO}" font-size="20" letter-spacing="2">FINDING THE BROKEN STEP · 445 FAILED RUNS</text>'
-         f'<text x="64" y="132" fill="{t["fg"]}" font-size="28" font-weight="700">Picked first try</text>'
-         + row(150, "ForkFault", "", 0.764, "76%", t["accent"], True)
-         + row(222, "Random step", "", 0.076, "8%", t["grey"], False)
-         + f'<line x1="64" y1="314" x2="1136" y2="314" stroke="{t["line"]}" stroke-width="2"/>'
-         + f'<text x="64" y="364" fill="{t["fg"]}" font-size="28" font-weight="700">Among its top 3 picks</text>'
-         + row(382, "ForkFault", "", 0.975, "97.5%", t["accent"], True)
-         + row(454, "Random 3 steps", "", 0.228, "23%", t["grey"], False)
-         + f'<text x="64" y="572" fill="{t["mute"]}" font-size="20">Bar = share of failed runs where the broken step was found. A failed run has 13 agent steps (median).</text>')
-    return frame(1200, 610, "Finding the broken step", "Across 445 failed runs, ForkFault picks the broken step first try in 76 percent of runs, against 8 percent for a random step. Among its top 3 picks it finds it in 97.5 percent, against 23 percent for 3 random steps.", b, t)
-
-def replay(t):
-    def runs(y, ok, label):
-        s = f'<text x="64" y="{y+8}" fill="{t["fg"]}" font-size="24" font-weight="700">{label}</text>'
-        for i in range(4):
-            cx = 560 + i * 92; c = t["pass_"] if ok else t["fail"]
-            s += f'<circle cx="{cx}" cy="{y}" r="32" fill="none" stroke="{c}" stroke-width="5"/>'
-            s += (f'<path d="M {cx-14} {y} l 9 10 l 19 -22" fill="none" stroke="{c}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' if ok else
-                  f'<path d="M {cx-12} {y-12} l 24 24 m 0 -24 l -24 24" stroke="{c}" stroke-width="6" stroke-linecap="round"/>')
-        s += f'<text x="930" y="{y+12}" fill="{c}" font-size="40" font-weight="800">{"4 of 4 pass" if ok else "0 of 4 pass"}</text>'
-        return s
-    b = (f'<text x="64" y="74" fill="{t["mute"]}" font-family="{MONO}" font-size="20" letter-spacing="2">REPLAY FROM THE FLAGGED STEP · 4 FAILED RUNS</text>'
-         + runs(150, True, "Correct action put in") + runs(260, False, "Run resumed unchanged"))
-    return frame(1200, 330, "Replay from the flagged step", "In 4 failed runs, putting the correct action in at the step ForkFault flags made all 4 pass. Resuming the same runs unchanged passed none.", b, t)
-
 def mistakes(t):
     segs = [(54, "Right action, wrong details", t["accent"], 1.0), (28, "Changed the wrong thing", t["accent"], 0.72), (18, "Wrong action", t["accent"], 0.5)]
     s, x, W = "", 64, 1072
@@ -86,22 +52,63 @@ def mistakes(t):
          + f'<text x="64" y="268" fill="{t["fg"]}" font-size="24">Riskiest action: <tspan font-weight="700" fill="{t["accent"]}">cancel order</tspan>, the broken step in 80 of 121 cancels in failed runs</text>')
     return frame(1200, 310, "What the broken step did", "Of the broken steps that were wrong actions: 54 percent were the right action with wrong details, 28 percent changed something they should not, 18 percent were the wrong action. Cancel order was the broken step in 80 of 121 cancel calls in failed runs.", b, t)
 
-def loop(t):
-    nodes = [("Fork", "restore the run", "at any step"), ("Flag", "rank the steps", "with 22 checks"), ("Prove", "fix the step,", "replay, re-grade"),
-             ("Learn", "learn from flags,", "then need no key"), ("Triage", "can a retry", "recover the run?")]
+def hero(t):
+    s = base_hero(t)
+    s = s.replace(">AI AGENT QA<", ">AI AGENT QA · COUNTERFACTUAL REPLAY<")
+    s = s.replace("Finds the step that broke a failed AI agent run,", "A QA loop for AI agents.")
+    s = s.replace('font-size="30" font-weight="700">first try in 3 of 4 runs.', 'font-size="28" font-weight="400">Fork the failed run, find the broken step,')
+    s = s.replace(f'fill="{t["mute"]}" font-size="26">Fix that step and replay: the run passes, 4 of 4 tested.', f'fill="{t["fg"]}" font-size="28" font-weight="400">prove the fix by replaying it.')
+    return s
+
+def loopproof(t):
+    cards = [("Fork", "8/8", "resumes of passed", "runs still pass", False),
+             ("Flag", "76%", "first try; rule 70%,", "random 8%", False),
+             ("Prove", "4/4", "pass once the step", "is fixed (0/4 as is)", False),
+             ("Learn", "2 of 3", "new agents where it", "beats the rule", True),
+             ("Triage", "6/8", "failures 8 retries", "did not recover", True)]
     bw, gap, s = 198, 20.5, ""
-    for i, (n, a, c) in enumerate(nodes):
+    for i, (n, big, a, b, early) in enumerate(cards):
         x = 64 + i * (bw + gap); hot = n in ("Flag", "Prove")
-        s += f'<rect x="{x:.0f}" y="96" width="{bw}" height="140" rx="14" fill="{t["track"]}" stroke="{t["accent"] if hot else t["edge"]}" stroke-width="2"/>'
-        s += f'<text x="{x+18:.0f}" y="142" fill="{t["fg"]}" font-size="30" font-weight="700">{n}</text>'
-        s += f'<text x="{x+18:.0f}" y="182" fill="{t["mute"]}" font-size="20">{a}</text><text x="{x+18:.0f}" y="208" fill="{t["mute"]}" font-size="20">{c}</text>'
-    b = (f'<text x="64" y="70" fill="{t["mute"]}" font-family="{MONO}" font-size="20" letter-spacing="2">THE LOOP</text>' + s
-         + f'<text x="64" y="280" fill="{t["mute"]}" font-size="20">Learns from 22 numbers per step, so the history it keeps is numbers, not conversations.</text>')
-    return frame(1200, 316, "How ForkFault works", "Five stages: fork a failed run at any step, flag the broken step, prove it by fixing that step and replaying, learn from the flags so new runs need no answer key, and triage by whether a retry can recover the run. Learning uses 22 numbers per step.", b, t)
+        dash = ' stroke-dasharray="8 6"' if early else ""
+        s += f'<rect x="{x:.0f}" y="92" width="{bw}" height="270" rx="16" fill="{t["track"]}" stroke="{t["accent"] if hot else t["edge"]}" stroke-width="{3 if hot else 2}"{dash}/>'
+        s += f'<text x="{x+20:.0f}" y="128" fill="{t["mute"]}" font-family="{MONO}" font-size="18">0{i+1}</text>'
+        if early:
+            s += f'<text x="{x+bw-18:.0f}" y="128" fill="{t["mute"]}" font-family="{MONO}" font-size="16" text-anchor="end">EARLY</text>'
+        s += f'<text x="{x+20:.0f}" y="166" fill="{t["fg"]}" font-size="30" font-weight="700">{n}</text>'
+        s += f'<text x="{x+20:.0f}" y="246" fill="{t["accent"] if hot else t["fg"]}" font-size="54" font-weight="800">{big}</text>'
+        s += f'<text x="{x+20:.0f}" y="296" fill="{t["mute"]}" font-size="19">{a}</text><text x="{x+20:.0f}" y="322" fill="{t["mute"]}" font-size="19">{b}</text>'
+        if i < 4:
+            ax = x + bw + 3
+            s += f'<path d="M {ax:.0f} 227 l 13 0 m -5 -5 l 5 5 l -5 5" fill="none" stroke="{t["mute"]}" stroke-width="2"/>'
+    body = (f'<text x="64" y="64" fill="{t["mute"]}" font-family="{MONO}" font-size="20" letter-spacing="2">THE LOOP, MEASURED</text>' + s
+            + f'<text x="64" y="404" fill="{t["mute"]}" font-size="20">Flag: 445 failed runs from 4 commercial agents and ours · Fork, Prove, Triage: our Qwen3-4B test agent</text>')
+    return frame(1200, 440, "The ForkFault loop",
+                 "Fork: 8 of 8 resumes of passed runs still pass. Flag: the broken step is found first try in 76 percent of 445 failed runs, against 70 percent for a simple rule and 8 percent at random. Prove: 4 of 4 runs pass once the step is fixed, 0 of 4 resumed as is. Learn, early: trained on one agent, it beats the rule on 2 of 3 new agents. Triage, early: in 6 of 8 failures, 8 retries did not recover the run.", body, t)
+
+def scoreboard(t):
+    W, x0 = 560, 380
+    def row(y, label, pct, txt, color, bold):
+        w = W * pct
+        return (f'<text x="64" y="{y+38}" fill="{t["fg"]}" font-size="24" font-weight="{700 if bold else 400}">{label}</text>'
+                f'<rect x="{x0}" y="{y+8}" width="{W}" height="40" rx="8" fill="{t["track"]}"/>'
+                f'<rect x="{x0}" y="{y+8}" width="{w:.0f}" height="40" rx="8" fill="{color}"/>'
+                f'<text x="{x0 + w + 14:.0f}" y="{y+38}" fill="{t["fg"]}" font-size="24" font-weight="{800 if bold else 500}">{txt}</text>')
+    b = (f'<text x="64" y="74" fill="{t["mute"]}" font-family="{MONO}" font-size="20" letter-spacing="2">FINDING THE BROKEN STEP · 445 FAILED RUNS</text>'
+         f'<text x="64" y="128" fill="{t["fg"]}" font-size="28" font-weight="700">Picked first try</text>'
+         + row(142, "ForkFault", 0.764, "76%", t["accent"], True)
+         + row(196, "Rule: last successful action", 0.697, "70%", t["grey"], False)
+         + row(250, "Random step", 0.076, "8%", t["grey"], False)
+         + f'<line x1="64" y1="330" x2="1136" y2="330" stroke="{t["line"]}" stroke-width="2"/>'
+         + f'<text x="64" y="380" fill="{t["fg"]}" font-size="28" font-weight="700">Among its top 3 picks</text>'
+         + row(394, "ForkFault", 0.975, "97.5%", t["accent"], True)
+         + row(448, "Rule's top 3", 0.953, "95.3%", t["grey"], False)
+         + row(502, "Random 3 steps", 0.228, "23%", t["grey"], False)
+         + f'<text x="64" y="604" fill="{t["mute"]}" font-size="20">Bar = share of failed runs where the broken step was found. A failed run has 13 agent steps (median).</text>')
+    return frame(1200, 640, "Finding the broken step", "Across 445 failed runs, ForkFault picks the broken step first try in 76 percent, against 70 percent for the last-successful-action rule and 8 percent at random. Among its top 3 picks it finds it in 97.5 percent, against 95.3 percent for the rule and 23 percent for 3 random steps.", b, t)
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, fn in [("hero", hero), ("scoreboard", scoreboard), ("replay", replay), ("mistakes", mistakes), ("loop", loop)]:
+    for name, fn in [("hero", hero), ("loop", loopproof), ("scoreboard", scoreboard), ("mistakes", mistakes)]:
         for theme, t in THEMES.items():
             (OUT / f"{name}-{theme}.svg").write_text(fn(t), encoding="utf-8")
     print(sorted(p.name for p in OUT.glob("*.svg")))
