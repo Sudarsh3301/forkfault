@@ -34,6 +34,10 @@ In 54% of those runs the agent chose the right action and got an order, item or 
 
 Point ForkFault at the failed runs of an AI agent. It tells a reviewer which step to open first, without an LLM call, and a replay with a candidate fix shows whether that step was the one.
 
+## The product this points to
+
+ForkFault is the first piece of a QA monitor for AI agents that work in systems you can snapshot: support desks, back offices, coding agents. Every failed run is forked at the step that broke it and replayed with a fix, so a team sees which steps fail, how often, and whether a retry is enough or the agent needs a real fix. Each confirmed fix becomes a training label, so the monitor improves with every incident without anyone hand-labelling traces. It learns from numbers per step, not from conversations, so it can run inside zero-data-retention deployments where transcripts cannot be kept. This proof of concept builds the fork, the flag and the replay; turning confirmed replays into training labels is the next step.
+
 Companion to [**agent-failure-tagger**](https://github.com/Sudarsh3301/agent-failure-tagger), a separate project: a small fine-tuned open model that reads agent runs to find where they went wrong. ForkFault adds the replay that tests the fix. Built by [Sudarsh Chaturvedi](https://github.com/Sudarsh3301).
 
 **Proof of concept · [How we tested ↓](#how-we-tested)**
