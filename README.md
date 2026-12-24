@@ -28,7 +28,7 @@ In 4 failed runs of our own agent, putting the task's correct action in at the s
   <img src="./assets/readme/mistakes-light.svg" width="100%" alt="Of the broken steps that were wrong actions: 54% right action with wrong details, 28% changed something they should not, 18% wrong action. Cancel order was the broken step in 80 of 121 cancels in failed runs">
 </picture>
 
-In 54% of those runs the agent chose the right action and got an order, item or address wrong.
+In 54% of those runs the agent chose the right action on the right order and got an item, payment method or address wrong.
 
 ## What this means
 
