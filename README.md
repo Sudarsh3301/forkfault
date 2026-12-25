@@ -3,7 +3,7 @@
   <img src="./assets/readme/hero-light.svg" width="100%" alt="ForkFault, a QA loop for AI agents: fork the failed run, find the broken step, prove the fix by counterfactual replay">
 </picture>
 
-ForkFault uses counterfactual replay: it restores a failed AI agent run at any step, changes that one step, and re-runs the agent to see whether the run now passes. The idea comes from a thread by [λux](https://x.com/novasarc01) on counterfactual replay for localizing trajectory-level failures. Every stage is measured on tau2-bench customer-service runs:
+ForkFault uses counterfactual replay: it restores a failed AI agent run at any step, changes that one step, and re-runs the agent to see whether the run now passes. Every stage is measured on tau2-bench customer-service runs:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/loop-dark.svg">
@@ -47,8 +47,6 @@ Companion to [**agent-failure-tagger**](https://github.com/Sudarsh3301/agent-fai
 ## How it works
 
 ForkFault scores every agent step with 22 checks taken from the tool definitions and the conversation: where the step sits, which actions came before it, whether its order, item and address values appeared earlier in the conversation, and whether a later action repeats or reverses it. A logistic regression learns from labelled failed runs which step broke each one, then ranks a new run's steps by that score (pointwise learning to rank). The label is the first write that the task's correct actions do not contain, or the last agent step when a needed action is missing. It runs on a CPU.
-
-The credit-assignment idea, restoring an intermediate state, substituting an alternative action and sampling further trajectories to judge the decision rather than the outcome, is from λux ([@novasarc01](https://x.com/novasarc01)). Scaling it past tool-call environments to browser and desktop agents is, as λux puts it, a distributed state-management problem: copy-on-write VM snapshots that share an immutable base state across many rollouts.
 
 ## How we tested
 
